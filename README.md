@@ -62,6 +62,8 @@ These builds carry a small phone-specific patch set on top of upstream (the only
 - The `compact` layout class actually applies: Avalonia type selectors match the exact type, so the existing `UserControl.compact ...` rule never matched `MainView`. With that fixed, phones hide the browse headers and give the rows and grids the full width.
 - Toolbar fits: 56 dp tall, 12 dp margins, 32 dp avatar, smaller buttons; the in-app clock no longer clips off the right edge.
 - Item details: the poster column is hidden and the metadata uses the full width (previously the poster squeezed the text into one character per line).
+- Playback: double tap on the left third of the picture seeks back 10 s, the right third seeks forward 30 s, the middle toggles fullscreen (lengths follow the Skip back/forward settings).
+- The settings page keeps its labels readable on a phone (controls are 150 dp there instead of 260 dp).
 - Playback is immersive: status and navigation bars are hidden while a video plays (they come back with a swipe from the edge), the picture draws into the display cutout, and the state is restored when the player closes or the device rotates.
 
 Known remaining phone rough edges: the settings and search pages have not been reflowed for narrow screens, and the player controls are still the TV-sized ones.

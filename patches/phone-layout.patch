@@ -1,6 +1,6 @@
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-02 03:29:51.654182804 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-02 03:29:51.654182804 +1100
 @@ -152,8 +152,29 @@
          <Setter Property="FontWeight" Value="SemiBold" />
      </Style>
@@ -33,13 +33,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/St
          <Setter Property="IsVisible" Value="False" />
      </Style>
  
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-02 03:26:29.803802758 +1100
-@@ -195,6 +195,10 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-02 04:18:53.447033784 +1100
+@@ -195,6 +195,13 @@
      <Thickness x:Key="PageMargin">
          48,0,48,0
      </Thickness>
++    <Thickness x:Key="SettingsMargin">
++        48,0,48,48
++    </Thickness>
 +    <x:Double x:Key="ToolbarHeight">72</x:Double>
 +    <Thickness x:Key="ToolbarMargin">
 +        32,8,32,0
@@ -47,9 +50,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      <Thickness x:Key="RowPadding">
          48,8,48,16
      </Thickness>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
 @@ -15,7 +15,7 @@
              <StackPanel Margin="0,0,0,48"
                          Spacing="8">
@@ -77,9 +80,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsVi
                  </Grid>
  
                  <!--  Actions  -->
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
 --- ./src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-12-02 03:25:23.804797510 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-12-02 03:25:23.804797510 +1100
 @@ -15,7 +15,7 @@
  
          <!--  Title, count and sorting  -->
@@ -98,9 +101,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.a
                             ClipToBounds="False"
                             ItemTemplate="{StaticResource ItemCardTemplate}"
                             ItemsSource="{Binding Items}">
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-02 03:26:29.803549499 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-02 03:26:29.803549499 +1100
 @@ -24,9 +24,9 @@
              <DockPanel>
                  <!--  Main toolbar  -->
@@ -134,9 +137,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                                     FontWeight="SemiBold"
                                     IsVisible="{Binding IsClockVisible}"
                                     Text="{Binding ClockText}" />
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-02 03:31:55.617744729 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-02 04:18:53.447133844 +1100
 @@ -5,6 +5,7 @@
  using Avalonia.Interactivity;
  using Avalonia.Media;
@@ -153,7 +156,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      private TopLevel? _topLevel;
  
      /// <summary>
-@@ -33,18 +35,38 @@
+@@ -33,18 +35,39 @@
  
      private MainViewModel? ViewModel => DataContext as MainViewModel;
  
@@ -195,13 +198,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
 +            Resources["RowPadding"] = compact ? new Thickness(12, 6, 12, 12) : new Thickness(48, 8, 48, 16);
 +            Resources["ToolbarHeight"] = compact ? 56d : 72d;
 +            Resources["ToolbarMargin"] = compact ? new Thickness(12, 4, 12, 0) : new Thickness(32, 8, 32, 0);
++            Resources["SettingsMargin"] = compact ? new Thickness(12, 0, 12, 12) : new Thickness(48, 0, 48, 48);
 +        }
      }
  
      /// <inheritdoc />
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-02 03:58:15.896275301 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-02 03:58:15.896275301 +1100
 @@ -38,6 +38,46 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
@@ -299,9 +303,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  HorizontalAlignment="Right"
                  VerticalAlignment="Bottom"
                  Classes="accent"
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 03:44:26.306995958 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 04:32:25.542071864 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -416,9 +420,300 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (_viewModel.IsMenuOpen)
          {
              _viewModel.CloseMenuCommand.Execute(null);
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
+@@ -314,7 +360,33 @@
+         }
+ 
+         _pausedBeforeClick = null;
+-        ToggleFullScreen();
++
++        // Phones: double tap near an edge seeks (a third of the width each side), the middle keeps the
++        // desktop behaviour of toggling full screen. Mouse double clicks are unchanged.
++        var width = Bounds.Width;
++        if (_viewModel is null || e.Pointer.Type != PointerType.Touch || width <= 0)
++        {
++            ToggleFullScreen();
++            return;
++        }
++
++        var x = e.GetPosition(this).X;
++        if (x < width / 3)
++        {
++            _viewModel.SkipBackCommand.Execute(null);
++        }
++        else if (x > width * 2 / 3)
++        {
++            _viewModel.SkipForwardCommand.Execute(null);
++        }
++        else
++        {
++            ToggleFullScreen();
++            return;
++        }
++
++        // Show the controls so the new position is visible.
++        _viewModel.ReportActivity();
+     }
+ 
+     private void ToggleFullScreen()
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml
+--- ./src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-12-02 04:18:53.446884955 +1100
+@@ -11,10 +11,17 @@
+             <Setter Property="Margin" Value="0,6" />
+             <Setter Property="MinHeight" Value="44" />
+         </Style>
++        <Style Selector="ComboBox.setting-control">
++            <Setter Property="MinWidth" Value="260" />
++        </Style>
++        <Style Selector=".compact ComboBox.setting-control">
++            <Setter Property="MinWidth" Value="150" />
++            <Setter Property="HorizontalAlignment" Value="Right" />
++        </Style>
+     </controls:PageView.Styles>
+     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+         <StackPanel MaxWidth="900"
+-                    Margin="48,0,48,48">
++                    Margin="{DynamicResource SettingsMargin}">
+             <TextBlock Classes="h1"
+                        Text="{x:Static strings:Strings.Settings}" />
+             <TextBlock Margin="0,24,0,8"
+@@ -28,7 +35,7 @@
+                            Text="{x:Static strings:Strings.Settings_MaxBitrate}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           controls:PageView.IsInitialFocus="True"
+                           ItemsSource="{Binding BitrateOptions}"
+                           SelectedItem="{Binding MaxBitrate}" />
+@@ -41,7 +48,7 @@
+                            Text="{x:Static strings:Strings.Settings_ResumeRewind}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding RewindOptions}"
+                           SelectedItem="{Binding ResumeRewind}" />
+             </Grid>
+@@ -53,7 +60,7 @@
+                            Text="{x:Static strings:Strings.Settings_SkipBack}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SkipOptions}"
+                           SelectedItem="{Binding SkipBack}" />
+             </Grid>
+@@ -65,7 +72,7 @@
+                            Text="{x:Static strings:Strings.Settings_SkipForward}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SkipOptions}"
+                           SelectedItem="{Binding SkipForward}" />
+             </Grid>
+@@ -77,7 +84,7 @@
+                            Text="{x:Static strings:Strings.Settings_NextUp}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding NextUpOptions}"
+                           SelectedItem="{Binding NextUpBehavior}" />
+             </Grid>
+@@ -89,7 +96,7 @@
+                            Text="{x:Static strings:Strings.Settings_NextUpTimeout}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding TimeoutOptions}"
+                           SelectedItem="{Binding NextUpTimeout}" />
+             </Grid>
+@@ -101,7 +108,7 @@
+                            Text="{x:Static strings:Strings.Settings_PlayerZoom}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding ZoomOptions}"
+                           SelectedItem="{Binding ZoomMode}" />
+             </Grid>
+@@ -116,7 +123,7 @@
+                            Text="{x:Static strings:Strings.Settings_SegmentIntro}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SegmentOptions}"
+                           SelectedItem="{Binding IntroAction}" />
+             </Grid>
+@@ -128,7 +135,7 @@
+                            Text="{x:Static strings:Strings.Settings_SegmentOutro}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SegmentOptions}"
+                           SelectedItem="{Binding OutroAction}" />
+             </Grid>
+@@ -140,7 +147,7 @@
+                            Text="{x:Static strings:Strings.Settings_SegmentRecap}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SegmentOptions}"
+                           SelectedItem="{Binding RecapAction}" />
+             </Grid>
+@@ -152,7 +159,7 @@
+                            Text="{x:Static strings:Strings.Settings_SegmentPreview}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SegmentOptions}"
+                           SelectedItem="{Binding PreviewAction}" />
+             </Grid>
+@@ -164,7 +171,7 @@
+                            Text="{x:Static strings:Strings.Settings_SegmentCommercial}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding SegmentOptions}"
+                           SelectedItem="{Binding CommercialAction}" />
+             </Grid>
+@@ -179,7 +186,7 @@
+                            Text="{x:Static strings:Strings.Settings_AudioBehavior}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding AudioBehaviorOptions}"
+                           SelectedItem="{Binding AudioBehavior}" />
+             </Grid>
+@@ -203,7 +210,7 @@
+                            Text="{x:Static strings:Strings.Settings_BitstreamAc3}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding BitstreamOptions}"
+                           SelectedItem="{Binding BitstreamAc3}" />
+             </Grid>
+@@ -215,7 +222,7 @@
+                            Text="{x:Static strings:Strings.Settings_BitstreamEac3}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding BitstreamOptions}"
+                           SelectedItem="{Binding BitstreamEac3}" />
+             </Grid>
+@@ -227,7 +234,7 @@
+                            Text="{x:Static strings:Strings.Settings_BitstreamDts}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding BitstreamOptions}"
+                           SelectedItem="{Binding BitstreamDts}" />
+             </Grid>
+@@ -239,7 +246,7 @@
+                            Text="{x:Static strings:Strings.Settings_BitstreamTrueHd}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding BitstreamOptions}"
+                           SelectedItem="{Binding BitstreamTrueHd}" />
+             </Grid>
+@@ -278,7 +285,7 @@
+                            Text="{x:Static strings:Strings.Settings_AvcLevel}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding AvcLevelOptions}"
+                           SelectedItem="{Binding AvcLevel}" />
+             </Grid>
+@@ -290,7 +297,7 @@
+                            Text="{x:Static strings:Strings.Settings_HevcLevel}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HevcLevelOptions}"
+                           SelectedItem="{Binding HevcLevel}" />
+             </Grid>
+@@ -306,7 +313,7 @@
+                            Text="{x:Static strings:Strings.Settings_Hdr10}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding Hdr10Override}" />
+             </Grid>
+@@ -318,7 +325,7 @@
+                            Text="{x:Static strings:Strings.Settings_Hdr10Plus}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding Hdr10PlusOverride}" />
+             </Grid>
+@@ -330,7 +337,7 @@
+                            Text="{x:Static strings:Strings.Settings_Hlg}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding HlgOverride}" />
+             </Grid>
+@@ -342,7 +349,7 @@
+                            Text="{x:Static strings:Strings.Settings_DoviProfile5}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding DoviProfile5Override}" />
+             </Grid>
+@@ -354,7 +361,7 @@
+                            Text="{x:Static strings:Strings.Settings_DoviProfile7}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding DoviProfile7Override}" />
+             </Grid>
+@@ -366,7 +373,7 @@
+                            Text="{x:Static strings:Strings.Settings_DoviProfile8}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding HdrOptions}"
+                           SelectedItem="{Binding DoviProfile8Override}" />
+             </Grid>
+@@ -444,7 +451,7 @@
+                            Text="{x:Static strings:Strings.Settings_WatchedIndicator}"
+                            TextWrapping="Wrap" />
+                 <ComboBox Grid.Column="1"
+-                          MinWidth="260"
++                          Classes="setting-control"
+                           ItemsSource="{Binding WatchedOptions}"
+                           SelectedItem="{Binding WatchedIndicator}" />
+             </Grid>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-02 03:10:19.478745866 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-02 03:10:19.478745866 +1100
 @@ -0,0 +1,97 @@
 +using Android.App;
 +using Android.OS;
@@ -517,9 +812,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        }
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-02 03:40:40.051843755 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-02 03:40:40.051843755 +1100
 @@ -1,5 +1,7 @@
  using Android.App;
  using Android.Content.PM;
@@ -573,9 +868,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
 +        base.OnDestroy();
 +    }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
 --- ./src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-02 03:10:32.237646876 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-02 03:10:32.237646876 +1100
 @@ -38,6 +38,7 @@
              services.AddSingleton<IDeviceInfo, AndroidDeviceInfo>();
              services.AddSingleton<IPlayerBackend, AndroidPlayerBackend>();
@@ -584,9 +879,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplica
          };
  
          return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
 --- ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
 @@ -8,7 +8,7 @@
    <!-- Android TV support: no touchscreen required, shown in the leanback launcher -->
    <uses-feature android:name="android.software.leanback" android:required="false" />
