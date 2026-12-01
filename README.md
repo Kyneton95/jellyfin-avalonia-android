@@ -53,3 +53,17 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 - Upstream describes the client as experimental and pre-release; bugs are expected.
 - Known missing features (upstream, not packaging): Live TV/DVR, SyncPlay, trickplay scrub previews, offline downloads, lyrics, outbound casting.
 - Releases from this repo are built on demand, not on a schedule.
+
+## Phone layout changes (0.1.2+)
+
+These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
+
+- The shell no longer scales the whole interface down to 55 % on narrow viewports. That downscale exists for TVs (a 960x540 TV reporting 960x540 dp); on a phone it made every label and tap target tiny. Phones now render at 100 % with phone margins.
+- The `compact` layout class actually applies: Avalonia type selectors match the exact type, so the existing `UserControl.compact ...` rule never matched `MainView`. With that fixed, phones hide the browse headers and give the rows and grids the full width.
+- Toolbar fits: 56 dp tall, 12 dp margins, 32 dp avatar, smaller buttons; the in-app clock no longer clips off the right edge.
+- Item details: the poster column is hidden and the metadata uses the full width (previously the poster squeezed the text into one character per line).
+- Playback is immersive: status and navigation bars are hidden while a video plays (they come back with a swipe from the edge), the picture draws into the display cutout, and the state is restored when the player closes or the device rotates.
+
+Known remaining phone rough edges: the settings and search pages have not been reflowed for narrow screens, and the player controls are still the TV-sized ones.
+
+To build with the phone patches: apply the `phone-layout` changes to the upstream tree and pass `-p:ApplicationVersion=<n>` alongside `-p:Version=<x.y.z>` so upgrades install over older builds.
