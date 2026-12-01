@@ -201,7 +201,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 03:10:53.179484431 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 03:44:26.306995958 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -218,7 +218,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private PlayerViewModel? _viewModel;
      private IMediaPlayer? _attachedPlayer;
      private PlaybackManager? _subscribedManager;
-@@ -41,6 +43,7 @@
+@@ -32,6 +34,7 @@
+     private MainView? _transparentShell;
+     private IBrush? _shellBackground;
+     private bool? _pausedBeforeClick;
++    private bool _overlayShownByTouchPress;
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="PlayerView"/> class.
+@@ -41,11 +44,13 @@
          InitializeComponent();
          _videoViewFactory = App.Services.GetRequiredService<IVideoViewFactory>();
          _fullScreenService = App.Services.GetRequiredService<IFullScreenService>();
@@ -226,7 +234,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  
          AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
          AddHandler(PointerMovedEvent, (_, _) => _viewModel?.ReportActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
-@@ -89,6 +92,7 @@
+         InputLayer.Tapped += OnInputTapped;
+         InputLayer.DoubleTapped += OnInputDoubleTapped;
++        InputLayer.AddHandler(PointerPressedEvent, OnInputPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+         FullScreenButton.Click += (_, _) => ToggleFullScreen();
+ 
+         // Entering or leaving full screen resizes the page, also when the browser leaves it on Escape.
+@@ -89,6 +94,7 @@
          UpdateTransparency();
          FullScreenButton.IsVisible = TopLevel.GetTopLevel(this) is { } root && _fullScreenService.IsSupported(root);
          UpdateFullScreenButton();
@@ -234,7 +248,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  
          try
          {
-@@ -171,6 +175,7 @@
+@@ -171,6 +177,7 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -242,7 +256,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  break;
              case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
                  Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-@@ -219,6 +224,26 @@
+@@ -219,6 +226,26 @@
      /// <summary>
      /// Platforms that render video behind the canvas need a transparent page and shell.
      /// </summary>
@@ -269,6 +283,39 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
+@@ -271,6 +298,19 @@
+         }
+     }
+ 
++    private void OnInputPressed(object? sender, PointerPressedEventArgs e)
++    {
++        // A finger that moves a few pixels is a drag, not a tap, so the controls would never appear. Show them
++        // on touch down instead, the way every phone player does.
++        if (_viewModel is null || e.Pointer.Type != PointerType.Touch || _viewModel.IsOverlayVisible || _viewModel.IsMenuOpen)
++        {
++            return;
++        }
++
++        _viewModel.ReportActivity();
++        _overlayShownByTouchPress = true;
++    }
++
+     private void OnInputTapped(object? sender, TappedEventArgs e)
+     {
+         if (_viewModel is null)
+@@ -279,6 +319,12 @@
+         }
+ 
+         _pausedBeforeClick = null;
++        if (_overlayShownByTouchPress)
++        {
++            _overlayShownByTouchPress = false;
++            return;
++        }
++
+         if (_viewModel.IsMenuOpen)
+         {
+             _viewModel.CloseMenuCommand.Execute(null);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-02 03:10:19.478745866 +1100
@@ -372,7 +419,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-02 03:12:47.705596684 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-02 03:40:40.051843755 +1100
 @@ -1,5 +1,7 @@
  using Android.App;
  using Android.Content.PM;
@@ -381,6 +428,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
  using Avalonia.Android;
  using static Android.Content.Intent;
  
+@@ -9,7 +11,7 @@
+ /// The main activity, launchable from both the phone and the Android TV (leanback) launcher.
+ /// </summary>
+ [Activity(
+-    Label = "Jellyfin",
++    Label = "Jellyfin Avalonia",
+     Theme = "@style/JellyfinTheme",
+     Icon = "@mipmap/ic_launcher",
+     MainLauncher = true,
 @@ -19,4 +21,35 @@
  [IntentFilter([ActionMain], Categories = [CategoryLauncher, CategoryLeanbackLauncher])]
  public class MainActivity : AvaloniaMainActivity
@@ -428,3 +484,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplica
          };
  
          return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
+--- ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
+@@ -8,7 +8,7 @@
+   <!-- Android TV support: no touchscreen required, shown in the leanback launcher -->
+   <uses-feature android:name="android.software.leanback" android:required="false" />
+   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+-  <application android:label="Jellyfin"
++  <application android:label="Jellyfin Avalonia"
+                android:icon="@mipmap/ic_launcher"
+                android:roundIcon="@mipmap/ic_launcher_round"
+                android:banner="@mipmap/banner"
