@@ -1,0 +1,430 @@
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
+--- ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-02 03:29:51.654182804 +1100
+@@ -152,8 +152,29 @@
+         <Setter Property="FontWeight" Value="SemiBold" />
+     </Style>
+ 
+-    <!--  Compact layouts hide the browse header  -->
+-    <Style Selector="UserControl.compact ContentControl.browse-header">
++    <!--  Compact layouts (phones) hide the browse header and tighten the shell  -->
++    <Style Selector=".compact ContentControl.browse-header">
++        <Setter Property="IsVisible" Value="False" />
++    </Style>
++    <Style Selector=".compact Panel.poster-host">
++        <Setter Property="IsVisible" Value="False" />
++    </Style>
++    <Style Selector=".compact Grid#Toolbar Button">
++        <Setter Property="Padding" Value="10,4" />
++    </Style>
++    <Style Selector="Border.avatar-frame">
++        <Setter Property="Width" Value="40" />
++        <Setter Property="Height" Value="40" />
++    </Style>
++    <Style Selector=".compact Border.avatar-frame">
++        <Setter Property="Width" Value="32" />
++        <Setter Property="Height" Value="32" />
++    </Style>
++    <Style Selector="TextBlock.clock">
++        <Setter Property="FontSize" Value="{DynamicResource FontSizeXl}" />
++    </Style>
++    <Style Selector=".compact TextBlock.clock">
++        <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
+         <Setter Property="IsVisible" Value="False" />
+     </Style>
+ 
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
+--- ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-02 03:26:29.803802758 +1100
+@@ -195,6 +195,10 @@
+     <Thickness x:Key="PageMargin">
+         48,0,48,0
+     </Thickness>
++    <x:Double x:Key="ToolbarHeight">72</x:Double>
++    <Thickness x:Key="ToolbarMargin">
++        32,8,32,0
++    </Thickness>
+     <Thickness x:Key="RowPadding">
+         48,8,48,16
+     </Thickness>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
+--- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
+@@ -15,7 +15,7 @@
+             <StackPanel Margin="0,0,0,48"
+                         Spacing="8">
+                 <!--  Header: details on the left, artwork on the right  -->
+-                <Grid Margin="48,8,48,0"
++                <Grid Margin="{DynamicResource PageMargin}"
+                       ColumnDefinitions="*,Auto">
+                     <StackPanel Grid.Column="0"
+                                 MaxWidth="960"
+@@ -101,8 +101,8 @@
+                         </Grid>
+                     </StackPanel>
+ 
++                    <Panel Grid.Column="1" Classes="poster-host">
+                     <Border Name="Poster"
+-                            Grid.Column="1"
+                             Width="{Binding PosterShape, Converter={x:Static conv:JellyfinConverters.DetailsPosterWidth}}"
+                             Height="{Binding PosterShape, Converter={x:Static conv:JellyfinConverters.DetailsPosterHeight}}"
+                             VerticalAlignment="Top"
+@@ -117,6 +117,7 @@
+                                    Stretch="UniformToFill" />
+                         </Panel>
+                     </Border>
++                    </Panel>
+                 </Grid>
+ 
+                 <!--  Actions  -->
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
+--- ./src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-12-02 03:25:23.804797510 +1100
+@@ -15,7 +15,7 @@
+ 
+         <!--  Title, count and sorting  -->
+         <Grid Grid.Row="1"
+-              Margin="48,0,48,4"
++              Margin="{DynamicResource PageMargin}"
+               ColumnDefinitions="*,Auto">
+             <StackPanel Grid.Column="0"
+                         VerticalAlignment="Center"
+@@ -59,7 +59,7 @@
+         <ScrollViewer Name="GridScroll"
+                       Grid.Row="2"
+                       HorizontalScrollBarVisibility="Disabled">
+-            <ItemsRepeater Margin="48,16,48,48"
++            <ItemsRepeater Margin="{DynamicResource RowPadding}"
+                            ClipToBounds="False"
+                            ItemTemplate="{StaticResource ItemCardTemplate}"
+                            ItemsSource="{Binding Items}">
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
+--- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-02 03:26:29.803549499 +1100
+@@ -24,9 +24,9 @@
+             <DockPanel>
+                 <!--  Main toolbar  -->
+                 <Grid Name="Toolbar"
+-                      Height="72"
+-                      Margin="32,8,32,0"
+-                      ColumnDefinitions="*,Auto,*"
++                      Height="{DynamicResource ToolbarHeight}"
++                      Margin="{DynamicResource ToolbarMargin}"
++                      ColumnDefinitions="Auto,*,Auto"
+                       DockPanel.Dock="Top"
+                       IsVisible="{Binding ShowToolbar}">
+                     <StackPanel Grid.Column="0"
+@@ -45,9 +45,7 @@
+                                 Classes="icon flat"
+                                 Command="{Binding SwitchUserCommand}"
+                                 ToolTip.Tip="{x:Static strings:Strings.SwitchUser}">
+-                            <Border Width="40"
+-                                    Height="40"
+-                                    Classes="avatar-frame">
++                            <Border Classes="avatar-frame">
+                                 <Panel>
+                                     <TextBlock HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+@@ -87,7 +85,7 @@
+                                               Symbol="Settings" />
+                         </Button>
+                         <TextBlock VerticalAlignment="Center"
+-                                   FontSize="{DynamicResource FontSizeXl}"
++                                   Classes="clock"
+                                    FontWeight="SemiBold"
+                                    IsVisible="{Binding IsClockVisible}"
+                                    Text="{Binding ClockText}" />
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
+--- ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-02 03:31:55.617744729 +1100
+@@ -5,6 +5,7 @@
+ using Avalonia.Interactivity;
+ using Avalonia.Media;
+ using Jellyfin.Avalonia.Services;
++using Jellyfin.Mvvm.Services;
+ using Jellyfin.Mvvm.ViewModels;
+ using Jellyfin.Mvvm.ViewModels.Facades;
+ using Microsoft.Extensions.DependencyInjection;
+@@ -16,6 +17,7 @@
+ /// </summary>
+ public partial class MainView : UserControl
+ {
++    private readonly IDeviceInfo _deviceInfo = App.Services.GetRequiredService<IDeviceInfo>();
+     private TopLevel? _topLevel;
+ 
+     /// <summary>
+@@ -33,18 +35,38 @@
+ 
+     private MainViewModel? ViewModel => DataContext as MainViewModel;
+ 
+-    internal static double GetScale(Size size)
+-        => size.Width <= 0 || size.Height <= 0
+-            ? 1
+-            : Math.Clamp(Math.Min(size.Width / 1280, size.Height / 720), 0.55, 1.0);
++    internal static double GetScale(Size size, DeviceFormFactor formFactor)
++    {
++        if (size.Width <= 0 || size.Height <= 0)
++        {
++            return 1;
++        }
++
++        // A phone's logical size is already density independent, so shrinking the 1280x720 design the way it is
++        // shrunk for TVs and small desktop windows only makes the interface unreadable on a phone.
++        if (formFactor == DeviceFormFactor.Mobile)
++        {
++            return 1;
++        }
++
++        return Math.Clamp(Math.Min(size.Width / 1280, size.Height / 720), 0.55, 1.0);
++    }
+ 
+     private void UpdateScale(Size size)
+     {
+-        var scale = GetScale(size);
++        var scale = GetScale(size, _deviceInfo.FormFactor);
+         ScaleHost.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? null : new ScaleTransform(scale, scale);
+ 
+-        // Narrow layouts (phones in portrait) drop the details header above rows.
+-        Classes.Set("compact", size.Width / scale < 900);
++        // Narrow layouts (phones in portrait) drop the details header above rows and tighten the margins.
++        var compact = size.Width / scale < 900;
++        if (compact != Classes.Contains("compact"))
++        {
++            Classes.Set("compact", compact);
++            Resources["PageMargin"] = compact ? new Thickness(12, 0, 12, 0) : new Thickness(48, 0, 48, 0);
++            Resources["RowPadding"] = compact ? new Thickness(12, 6, 12, 12) : new Thickness(48, 8, 48, 16);
++            Resources["ToolbarHeight"] = compact ? 56d : 72d;
++            Resources["ToolbarMargin"] = compact ? new Thickness(12, 4, 12, 0) : new Thickness(32, 8, 32, 0);
++        }
+     }
+ 
+     /// <inheritdoc />
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
+--- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 03:10:53.179484431 +1100
+@@ -11,6 +11,7 @@
+ using Jellyfin.Avalonia.Services;
+ using Jellyfin.Mvvm.Playback;
+ using Jellyfin.Mvvm.Preferences;
++using Jellyfin.Mvvm.Services;
+ using Jellyfin.Mvvm.Strings;
+ using Jellyfin.Mvvm.ViewModels;
+ using Microsoft.Extensions.DependencyInjection;
+@@ -25,6 +26,7 @@
+     private static Cursor? _hiddenCursor;
+     private readonly IVideoViewFactory _videoViewFactory;
+     private readonly IFullScreenService _fullScreenService;
++    private readonly IDeviceInfo _deviceInfo;
+     private PlayerViewModel? _viewModel;
+     private IMediaPlayer? _attachedPlayer;
+     private PlaybackManager? _subscribedManager;
+@@ -41,6 +43,7 @@
+         InitializeComponent();
+         _videoViewFactory = App.Services.GetRequiredService<IVideoViewFactory>();
+         _fullScreenService = App.Services.GetRequiredService<IFullScreenService>();
++        _deviceInfo = App.Services.GetRequiredService<IDeviceInfo>();
+ 
+         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+         AddHandler(PointerMovedEvent, (_, _) => _viewModel?.ReportActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+@@ -89,6 +92,7 @@
+         UpdateTransparency();
+         FullScreenButton.IsVisible = TopLevel.GetTopLevel(this) is { } root && _fullScreenService.IsSupported(root);
+         UpdateFullScreenButton();
++        EnterImmersiveForVideo();
+ 
+         try
+         {
+@@ -171,6 +175,7 @@
+                 break;
+             case nameof(PlayerViewModel.IsVideo):
+                 UpdateTransparency();
++                EnterImmersiveForVideo();
+                 break;
+             case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
+                 Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
+@@ -219,6 +224,26 @@
+     /// <summary>
+     /// Platforms that render video behind the canvas need a transparent page and shell.
+     /// </summary>
++    /// <summary>
++    /// Phones get the system bars out of the way as soon as a video starts, like every other phone player.
++    /// Desktop windows and TVs keep their chrome until the user asks for full screen.
++    /// </summary>
++    private void EnterImmersiveForVideo()
++    {
++        if (_deviceInfo.FormFactor != DeviceFormFactor.Mobile
++            || _viewModel is not { IsVideo: true }
++            || !this.IsAttachedToVisualTree()
++            || TopLevel.GetTopLevel(this) is not { } topLevel
++            || !_fullScreenService.IsSupported(topLevel)
++            || _fullScreenService.IsFullScreen(topLevel))
++        {
++            return;
++        }
++
++        _fullScreenService.SetFullScreen(topLevel, true);
++        UpdateFullScreenButton();
++    }
++
+     private void UpdateTransparency()
+     {
+         var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
+--- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-02 03:10:19.478745866 +1100
+@@ -0,0 +1,97 @@
++using Android.App;
++using Android.OS;
++using Android.Views;
++using AndroidX.Core.View;
++using Avalonia.Controls;
++using Jellyfin.Avalonia.Services;
++
++namespace Jellyfin.Avalonia.Android;
++
++/// <summary>
++/// Full screen on Android: hides the status and navigation bars so the picture is not covered,
++/// and lets the picture draw into the display cutout while it is hidden.
++/// </summary>
++internal sealed class AndroidFullScreenService : IFullScreenService
++{
++    private bool _isFullScreen;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="AndroidFullScreenService"/> class.
++    /// </summary>
++    public AndroidFullScreenService()
++    {
++        Instance = this;
++    }
++
++    /// <summary>
++    /// Gets the active service, so the activity can restore the state after a configuration change.
++    /// </summary>
++    public static AndroidFullScreenService? Instance { get; private set; }
++
++    /// <inheritdoc />
++    public bool IsSupported(TopLevel topLevel) => MainActivity.Current is not null;
++
++    /// <inheritdoc />
++    public bool IsFullScreen(TopLevel topLevel) => _isFullScreen;
++
++    /// <inheritdoc />
++    public void SetFullScreen(TopLevel topLevel, bool fullScreen)
++    {
++        if (MainActivity.Current is not { } activity)
++        {
++            return;
++        }
++
++        activity.RunOnUiThread(() => Apply(activity, fullScreen));
++    }
++
++    /// <summary>
++    /// Applies the current state again, for example after the device rotated.
++    /// </summary>
++    public void Reapply()
++    {
++        if (MainActivity.Current is { } activity)
++        {
++            activity.RunOnUiThread(() => Apply(activity, _isFullScreen));
++        }
++    }
++
++    private void Apply(Activity activity, bool fullScreen)
++    {
++        var window = activity.Window;
++        if (window is null)
++        {
++            return;
++        }
++
++        _isFullScreen = fullScreen;
++
++        var controller = WindowCompat.GetInsetsController(window, window.DecorView);
++        if (controller is not null)
++        {
++            // Swiping from the edge shows the bars for a moment instead of leaving full screen.
++            controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
++            if (fullScreen)
++            {
++                controller.Hide(WindowInsetsCompat.Type.SystemBars());
++            }
++            else
++            {
++                controller.Show(WindowInsetsCompat.Type.SystemBars());
++            }
++        }
++
++        if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
++        {
++            var attributes = window.Attributes;
++            if (attributes is not null)
++            {
++                // Let the picture use the notch area while the bars are hidden; leave the inset alone otherwise.
++                attributes.LayoutInDisplayCutoutMode = fullScreen
++                    ? LayoutInDisplayCutoutMode.ShortEdges
++                    : LayoutInDisplayCutoutMode.Default;
++                window.Attributes = attributes;
++            }
++        }
++    }
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
+--- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-02 03:12:47.705596684 +1100
+@@ -1,5 +1,7 @@
+ using Android.App;
+ using Android.Content.PM;
++using Android.Content.Res;
++using Android.OS;
+ using Avalonia.Android;
+ using static Android.Content.Intent;
+ 
+@@ -19,4 +21,35 @@
+ [IntentFilter([ActionMain], Categories = [CategoryLauncher, CategoryLeanbackLauncher])]
+ public class MainActivity : AvaloniaMainActivity
+ {
++    /// <summary>
++    /// Gets the running activity, so platform services can reach its window.
++    /// </summary>
++    public static MainActivity? Current { get; private set; }
++
++    /// <inheritdoc />
++    protected override void OnCreate(Bundle? savedInstanceState)
++    {
++        base.OnCreate(savedInstanceState);
++        Current = this;
++    }
++
++    /// <inheritdoc />
++    public override void OnConfigurationChanged(Configuration newConfig)
++    {
++        base.OnConfigurationChanged(newConfig);
++
++        // Rotating rebuilds the window insets, so the full screen state has to be applied again.
++        AndroidFullScreenService.Instance?.Reapply();
++    }
++
++    /// <inheritdoc />
++    protected override void OnDestroy()
++    {
++        if (ReferenceEquals(Current, this))
++        {
++            Current = null;
++        }
++
++        base.OnDestroy();
++    }
+ }
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
+--- ./src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-02 03:10:32.237646876 +1100
+@@ -38,6 +38,7 @@
+             services.AddSingleton<IDeviceInfo, AndroidDeviceInfo>();
+             services.AddSingleton<IPlayerBackend, AndroidPlayerBackend>();
+             services.AddSingleton<IVideoViewFactory, LibVlcVideoViewFactory>();
++            services.AddSingleton<IFullScreenService, AndroidFullScreenService>();
+         };
+ 
+         return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();

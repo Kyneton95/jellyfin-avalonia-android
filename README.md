@@ -66,4 +66,4 @@ These builds carry a small phone-specific patch set on top of upstream (the only
 
 Known remaining phone rough edges: the settings and search pages have not been reflowed for narrow screens, and the player controls are still the TV-sized ones.
 
-To build with the phone patches: apply the `phone-layout` changes to the upstream tree and pass `-p:ApplicationVersion=<n>` alongside `-p:Version=<x.y.z>` so upgrades install over older builds.
+The full patch is [`patches/phone-layout.patch`](patches/phone-layout.patch) (applies to the `b05d0d82` tree). To build with it: apply the patch to the upstream tree and pass `-p:ApplicationVersion=<n>` alongside `-p:Version=<x.y.z>` so upgrades install over older builds.
