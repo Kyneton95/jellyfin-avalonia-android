@@ -305,7 +305,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  Classes="accent"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-02 04:32:25.542071864 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-06 00:07:04.579196557 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -713,8 +713,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.
              </Grid>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-02 03:10:19.478745866 +1100
-@@ -0,0 +1,97 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-06 00:05:53.927440275 +1100
+@@ -0,0 +1,128 @@
 +using Android.App;
 +using Android.OS;
 +using Android.Views;
@@ -726,11 +726,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +
 +/// <summary>
 +/// Full screen on Android: hides the status and navigation bars so the picture is not covered,
-+/// and lets the picture draw into the display cutout while it is hidden.
++/// and lets the picture draw under the display cutout while they are hidden.
 +/// </summary>
 +internal sealed class AndroidFullScreenService : IFullScreenService
 +{
 +    private bool _isFullScreen;
++    private TopLevel? _topLevel;
++    private Control? _root;
 +
 +    /// <summary>
 +    /// Initializes a new instance of the <see cref="AndroidFullScreenService"/> class.
@@ -754,6 +756,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +    /// <inheritdoc />
 +    public void SetFullScreen(TopLevel topLevel, bool fullScreen)
 +    {
++        _topLevel = topLevel;
++
++        // Avalonia pads the root view by the safe area (status bar, cutout) automatically, which leaves a strip
++        // above the picture. The opt-out is an attached property on that root view, not on the TopLevel.
++        _root ??= topLevel.Content as Control;
++        if (_root is not null)
++        {
++            TopLevel.SetAutoSafeAreaPadding(_root, !fullScreen);
++        }
++
 +        if (MainActivity.Current is not { } activity)
 +        {
 +            return;
@@ -767,6 +779,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +    /// </summary>
 +    public void Reapply()
 +    {
++        if (_root is not null)
++        {
++            TopLevel.SetAutoSafeAreaPadding(_root, !_isFullScreen);
++        }
++
 +        if (MainActivity.Current is { } activity)
 +        {
 +            activity.RunOnUiThread(() => Apply(activity, _isFullScreen));
@@ -782,6 +799,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        }
 +
 +        _isFullScreen = fullScreen;
++
++        // Drawing under the bars needs the window to stop fitting the system windows as well.
++        WindowCompat.SetDecorFitsSystemWindows(window, !fullScreen);
++        if (fullScreen)
++        {
++            window.AddFlags(WindowManagerFlags.LayoutNoLimits);
++        }
++        else
++        {
++            window.ClearFlags(WindowManagerFlags.LayoutNoLimits);
++        }
 +
 +        var controller = WindowCompat.GetInsetsController(window, window.DecorView);
 +        if (controller is not null)
@@ -803,9 +831,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +            var attributes = window.Attributes;
 +            if (attributes is not null)
 +            {
-+                // Let the picture use the notch area while the bars are hidden; leave the inset alone otherwise.
++                // ShortEdges only reaches the cutout on the long edges (landscape); Always lets a portrait
++                // picture use the punch-hole area too.
 +                attributes.LayoutInDisplayCutoutMode = fullScreen
-+                    ? LayoutInDisplayCutoutMode.ShortEdges
++                    ? (Build.VERSION.SdkInt >= BuildVersionCodes.R
++                        ? LayoutInDisplayCutoutMode.Always
++                        : LayoutInDisplayCutoutMode.ShortEdges)
 +                    : LayoutInDisplayCutoutMode.Default;
 +                window.Attributes = attributes;
 +            }

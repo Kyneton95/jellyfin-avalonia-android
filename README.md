@@ -64,6 +64,7 @@ These builds carry a small phone-specific patch set on top of upstream (the only
 - Item details: the poster column is hidden and the metadata uses the full width (previously the poster squeezed the text into one character per line).
 - Playback: double tap on the left third of the picture seeks back 10 s, the right third seeks forward 30 s, the middle toggles fullscreen (lengths follow the Skip back/forward settings).
 - The settings page keeps its labels readable on a phone (controls are 150 dp there instead of 260 dp).
+- Playback fills the whole screen: the shell opts out of Avalonia's automatic safe-area padding while a video plays (that padding is what left a grey strip below the camera cutout), and the window draws into the cutout. The padding comes back when you leave the player.
 - Playback is immersive: status and navigation bars are hidden while a video plays (they come back with a swipe from the edge), the picture draws into the display cutout, and the state is restored when the player closes or the device rotates.
 
 Known remaining phone rough edges: the settings and search pages have not been reflowed for narrow screens, and the player controls are still the TV-sized ones.
