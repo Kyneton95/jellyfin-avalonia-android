@@ -1029,7 +1029,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:banner="@mipmap/banner"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 01:07:20.376169093 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 01:22:17.213929104 +1100
 @@ -285,6 +285,15 @@
      }
  
@@ -1055,7 +1055,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -464,7 +473,7 @@
+@@ -397,11 +406,9 @@
+             case nameof(PlaybackManager.State):
+                 IsPlaying = Manager.State == PlayerState.Playing;
+                 IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
+-                if (!IsPlaying)
+-                {
+-                    IsOverlayVisible = true;
+-                }
+ 
++                // Buffering, seeking or a momentary stall used to pop the controls open. The panel is only
++                // shown on purpose now (a tap), so a skip or a volume change cannot summon it.
+                 break;
+             case nameof(PlaybackManager.Position):
+                 if (!_isSeeking)
+@@ -464,7 +471,7 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -1064,7 +1078,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      private void UpdateAudioOptions()
-@@ -671,35 +680,35 @@
+@@ -671,35 +678,35 @@
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -1105,7 +1119,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          await Manager.PreviousAsync().ConfigureAwait(true);
      }
  
-@@ -730,7 +739,7 @@
+@@ -730,7 +737,7 @@
      [RelayCommand]
      private void ShowMenu(PlayerMenu menu)
      {
@@ -1114,7 +1128,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +756,7 @@
+@@ -747,7 +754,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -1123,7 +1137,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +779,7 @@
+@@ -770,7 +777,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
