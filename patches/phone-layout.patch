@@ -205,8 +205,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-02 03:58:15.896275301 +1100
-@@ -38,6 +38,46 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 01:07:04.190072429 +1100
+@@ -38,6 +38,42 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
          </Style>
@@ -236,11 +236,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Spacing" Value="6" />
 +        </Style>
 +        <Style Selector=".compact StackPanel#ExtraControls">
-+            <Setter Property="Grid.Row" Value="1" />
-+            <Setter Property="Grid.Column" Value="0" />
-+            <Setter Property="Grid.ColumnSpan" Value="3" />
-+            <Setter Property="Margin" Value="0,10,0,0" />
-+            <Setter Property="HorizontalAlignment" Value="Center" />
++            <Setter Property="Margin" Value="0,0,-6,0" />
 +        </Style>
 +        <Style Selector=".compact Button.player icons|FluentIcon">
 +            <Setter Property="Width" Value="22" />
@@ -253,49 +249,160 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      </controls:PageView.Styles>
  
      <Grid>
-@@ -92,7 +132,7 @@
+@@ -92,9 +128,9 @@
                         IsHitTestVisible="False" />
  
              <!--  Title  -->
 -            <Grid Margin="48,32,48,0"
 +            <Grid Name="TitleBar"
                    VerticalAlignment="Top"
-                   ColumnDefinitions="Auto,*">
+-                  ColumnDefinitions="Auto,*">
++                  ColumnDefinitions="Auto,*,Auto">
                  <Button Grid.Column="0"
-@@ -124,7 +164,7 @@
-             </Grid>
- 
-             <!--  Transport  -->
+                         Margin="0,0,16,0"
+                         VerticalAlignment="Top"
+@@ -121,67 +157,9 @@
+                                Text="{Binding Subtitle}"
+                                TextTrimming="CharacterEllipsis" />
+                 </StackPanel>
+-            </Grid>
+-
+-            <!--  Transport  -->
 -            <StackPanel Margin="48,0,48,32"
-+            <StackPanel Name="TransportArea"
-                         VerticalAlignment="Bottom"
-                         Spacing="8">
-                 <Slider Name="SeekSlider"
-@@ -144,8 +184,11 @@
-                                Text="{Binding DurationText}" />
-                 </Grid>
-                 <Grid Margin="0,8,0,0"
+-                        VerticalAlignment="Bottom"
+-                        Spacing="8">
+-                <Slider Name="SeekSlider"
+-                        Maximum="{Binding DurationSeconds}"
+-                        Minimum="0"
+-                        Value="{Binding PositionSeconds}" />
+-                <Grid ColumnDefinitions="Auto,*,Auto">
+-                    <TextBlock Grid.Column="0"
+-                               FontWeight="SemiBold"
+-                               Text="{Binding PositionText}" />
+-                    <TextBlock Grid.Column="1"
+-                               HorizontalAlignment="Center"
+-                               Classes="caption"
+-                               Text="{Binding EndsAtText}" />
+-                    <TextBlock Grid.Column="2"
+-                               FontWeight="SemiBold"
+-                               Text="{Binding DurationText}" />
+-                </Grid>
+-                <Grid Margin="0,8,0,0"
 -                      ColumnDefinitions="*,Auto,*">
 -                    <StackPanel Grid.Column="1"
-+                      ColumnDefinitions="*,Auto,*"
-+                      RowDefinitions="Auto,Auto">
-+                    <StackPanel Name="TransportControls"
-+                                Grid.Column="1"
-+                                HorizontalAlignment="Center"
-                                 Orientation="Horizontal"
-                                 Spacing="16">
-                         <Button Classes="icon player"
-@@ -180,8 +223,7 @@
-                                               Symbol="Next" />
-                         </Button>
-                     </StackPanel>
+-                                Orientation="Horizontal"
+-                                Spacing="16">
+-                        <Button Classes="icon player"
+-                                Command="{Binding PreviousCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="Previous" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding SkipBackCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipBack}">
+-                            <icons:FluentIcon Symbol="SkipBack10" />
+-                        </Button>
+-                        <Button Name="PlayPauseButton"
+-                                controls:PageView.IsInitialFocus="True"
+-                                Classes="icon player large"
+-                                Command="{Binding TogglePlayPauseCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Play}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="{Binding IsPlaying, Converter={x:Static conv:JellyfinConverters.PlayPauseIcon}}" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding SkipForwardCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipForward}">
+-                            <icons:FluentIcon Symbol="SkipForward30" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding NextCommand}"
+-                                IsEnabled="{Binding Manager.HasNext}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Next}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="Next" />
+-                        </Button>
+-                    </StackPanel>
 -                    <StackPanel Grid.Column="2"
 -                                HorizontalAlignment="Right"
-+                    <StackPanel Name="ExtraControls"
++                <StackPanel Name="ExtraControls"
++                            Grid.Column="2"
++                            VerticalAlignment="Top"
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -258,7 +300,6 @@
+@@ -231,6 +209,69 @@
+                                               Symbol="FullScreenMaximize" />
+                         </Button>
+                     </StackPanel>
++            </Grid>
++
++            <!--  Transport  -->
++            <StackPanel Name="TransportArea"
++                        VerticalAlignment="Bottom"
++                        Spacing="8">
++                <Grid ColumnDefinitions="*,Auto,*">
++                    <StackPanel Name="TransportControls"
++                                Grid.Column="1"
++                                HorizontalAlignment="Center"
++                                Orientation="Horizontal"
++                                Spacing="16">
++                        <Button Classes="icon player"
++                                Command="{Binding PreviousCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
++                            <icons:FluentIcon Style="Filled"
++                                              Symbol="Previous" />
++                        </Button>
++                        <Button Classes="icon player"
++                                Command="{Binding SkipBackCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipBack}">
++                            <icons:FluentIcon Symbol="SkipBack10" />
++                        </Button>
++                        <Button Name="PlayPauseButton"
++                                controls:PageView.IsInitialFocus="True"
++                                Classes="icon player large"
++                                Command="{Binding TogglePlayPauseCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_Play}">
++                            <icons:FluentIcon Style="Filled"
++                                              Symbol="{Binding IsPlaying, Converter={x:Static conv:JellyfinConverters.PlayPauseIcon}}" />
++                        </Button>
++                        <Button Classes="icon player"
++                                Command="{Binding SkipForwardCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipForward}">
++                            <icons:FluentIcon Symbol="SkipForward30" />
++                        </Button>
++                        <Button Classes="icon player"
++                                Command="{Binding NextCommand}"
++                                IsEnabled="{Binding Manager.HasNext}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_Next}">
++                            <icons:FluentIcon Style="Filled"
++                                              Symbol="Next" />
++                        </Button>
++                    </StackPanel>
++                </Grid>
++                <Grid ColumnDefinitions="Auto,*,Auto"
++                      VerticalAlignment="Center">
++                    <TextBlock Grid.Column="0"
++                               Margin="0,0,12,0"
++                               VerticalAlignment="Center"
++                               FontWeight="SemiBold"
++                               Text="{Binding PositionText}" />
++                    <Slider Grid.Column="1"
++                            Name="SeekSlider"
++                            VerticalAlignment="Center"
++                            Maximum="{Binding DurationSeconds}"
++                            Minimum="0"
++                            Value="{Binding PositionSeconds}" />
++                    <TextBlock Grid.Column="2"
++                               Margin="12,0,0,0"
++                               VerticalAlignment="Center"
++                               FontWeight="SemiBold"
++                               Text="{Binding DurationText}" />
+                 </Grid>
+             </StackPanel>
+         </Panel>
+@@ -258,7 +299,6 @@
  
          <!--  Skip intro / credits  -->
          <Button Name="SkipSegmentButton"
@@ -305,7 +412,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  Classes="accent"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-06 00:07:04.579196557 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-06 01:07:20.376408770 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -337,7 +444,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        _deviceInfo = App.Services.GetRequiredService<IDeviceInfo>();
  
          AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
-         AddHandler(PointerMovedEvent, (_, _) => _viewModel?.ReportActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+-        AddHandler(PointerMovedEvent, (_, _) => _viewModel?.ReportActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
++        AddHandler(PointerMovedEvent, (_, _) => _viewModel?.NotifyInteraction(), RoutingStrategies.Tunnel, handledEventsToo: true);
          InputLayer.Tapped += OnInputTapped;
          InputLayer.DoubleTapped += OnInputDoubleTapped;
 +        InputLayer.AddHandler(PointerPressedEvent, OnInputPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -420,7 +528,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (_viewModel.IsMenuOpen)
          {
              _viewModel.CloseMenuCommand.Execute(null);
-@@ -314,7 +360,33 @@
+@@ -314,7 +360,30 @@
          }
  
          _pausedBeforeClick = null;
@@ -438,20 +546,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        var x = e.GetPosition(this).X;
 +        if (x < width / 3)
 +        {
-+            _viewModel.SkipBackCommand.Execute(null);
++            // Seeks and shows the small position indicator, without pulling up the whole panel.
++            _viewModel.PreviewSeek(false);
 +        }
 +        else if (x > width * 2 / 3)
 +        {
-+            _viewModel.SkipForwardCommand.Execute(null);
++            _viewModel.PreviewSeek(true);
 +        }
 +        else
 +        {
 +            ToggleFullScreen();
-+            return;
 +        }
-+
-+        // Show the controls so the new position is visible.
-+        _viewModel.ReportActivity();
      }
  
      private void ToggleFullScreen()
@@ -922,3 +1027,108 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:icon="@mipmap/ic_launcher"
                 android:roundIcon="@mipmap/ic_launcher_round"
                 android:banner="@mipmap/banner"
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 01:07:20.376169093 +1100
+@@ -285,6 +285,15 @@
+     }
+ 
+     /// <summary>
++    /// Resets the auto-hide timer without opening the controls, for interactions that should not pull the
++    /// panel up (play/pause, skips, volume, gesture seeking).
++    /// </summary>
++    public void NotifyInteraction()
++    {
++        _lastActivity = DateTime.UtcNow;
++    }
++
++    /// <summary>
+     /// Seek while the controls are hidden, showing only a small progress indicator.
+     /// </summary>
+     /// <param name="forward">Whether to seek forward.</param>
+@@ -310,7 +319,7 @@
+     public void BeginSeek()
+     {
+         _isSeeking = true;
+-        ReportActivity();
++        NotifyInteraction();
+     }
+ 
+     /// <summary>
+@@ -464,7 +473,7 @@
+         BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
+         DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
+         PositionSeconds = 0;
+-        ReportActivity();
++        ReportActivity();  // show the controls briefly when a new item starts
+     }
+ 
+     private void UpdateAudioOptions()
+@@ -671,35 +680,35 @@
+     [RelayCommand]
+     private void TogglePlayPause()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         Manager.TogglePause();
+     }
+ 
+     [RelayCommand]
+     private void SkipForward()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         Manager.SkipForward();
+     }
+ 
+     [RelayCommand]
+     private void SkipBack()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         Manager.SkipBack();
+     }
+ 
+     [RelayCommand]
+     private async Task NextAsync()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         await Manager.NextAsync().ConfigureAwait(true);
+     }
+ 
+     [RelayCommand]
+     private async Task PreviousAsync()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         await Manager.PreviousAsync().ConfigureAwait(true);
+     }
+ 
+@@ -730,7 +739,7 @@
+     [RelayCommand]
+     private void ShowMenu(PlayerMenu menu)
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
+     }
+ 
+@@ -747,7 +756,7 @@
+ 
+         var menu = OpenMenu;
+         OpenMenu = PlayerMenu.None;
+-        ReportActivity();
++        NotifyInteraction();
+ 
+         switch (menu)
+         {
+@@ -770,7 +779,7 @@
+     [RelayCommand]
+     private void CycleZoom()
+     {
+-        ReportActivity();
++        NotifyInteraction();
+         ZoomMode = ZoomMode switch
+         {
+             ZoomMode.Fit => ZoomMode.AutoCrop,
