@@ -1,48 +1,65 @@
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
 --- ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 21:19:35.099515110 +1100
-@@ -0,0 +1,79 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 21:36:43.771439556 +1100
+@@ -0,0 +1,150 @@
++using System.Windows.Input;
 +using Avalonia;
 +using Avalonia.Controls;
++using Avalonia.Input;
 +using Avalonia.Media;
++using Jellyfin.Mvvm.Models;
 +
 +namespace Jellyfin.Avalonia.Controls;
 +
 +/// <summary>
-+/// Draws a tick on the seek bar for every chapter start.
++/// Draws a tick on the seek bar for every chapter: hovering shows the chapter name, clicking seeks to it.
 +/// </summary>
 +public sealed class ChapterMarkers : Control
 +{
-+    /// <summary>
-+    /// Defines the chapter start positions property.
-+    /// </summary>
-+    public static readonly StyledProperty<IReadOnlyList<double>?> StartsProperty =
-+        AvaloniaProperty.Register<ChapterMarkers, IReadOnlyList<double>?>(nameof(Starts));
++    /// <summary>Defines the chapters property.</summary>
++    public static readonly StyledProperty<IReadOnlyList<ChapterModel>?> ChaptersProperty =
++        AvaloniaProperty.Register<ChapterMarkers, IReadOnlyList<ChapterModel>?>(nameof(Chapters));
 +
-+    /// <summary>
-+    /// Defines the media duration property, in seconds.
-+    /// </summary>
++    /// <summary>Defines the media duration property, in seconds.</summary>
 +    public static readonly StyledProperty<double> DurationProperty =
 +        AvaloniaProperty.Register<ChapterMarkers, double>(nameof(Duration));
 +
++    /// <summary>Defines the command invoked with the chapter index when a tick is clicked.</summary>
++    public static readonly StyledProperty<ICommand?> JumpCommandProperty =
++        AvaloniaProperty.Register<ChapterMarkers, ICommand?>(nameof(JumpCommand));
++
++    /// <summary>Defines the chapter currently under the pointer.</summary>
++    public static readonly StyledProperty<string?> HoveredChapterProperty =
++        AvaloniaProperty.Register<ChapterMarkers, string?>(nameof(HoveredChapter));
++
 +    private static readonly IBrush _fill = new SolidColorBrush(Colors.White, 0.55);
 +
-+    /// <summary>
-+    /// Gets or sets the chapter start positions in seconds.
-+    /// </summary>
-+    public IReadOnlyList<double>? Starts
++    /// <summary>Gets or sets the chapters.</summary>
++    public IReadOnlyList<ChapterModel>? Chapters
 +    {
-+        get => GetValue(StartsProperty);
-+        set => SetValue(StartsProperty, value);
++        get => GetValue(ChaptersProperty);
++        set => SetValue(ChaptersProperty, value);
 +    }
 +
-+    /// <summary>
-+    /// Gets or sets the media duration in seconds.
-+    /// </summary>
++    /// <summary>Gets or sets the media duration in seconds.</summary>
 +    public double Duration
 +    {
 +        get => GetValue(DurationProperty);
 +        set => SetValue(DurationProperty, value);
++    }
++
++    /// <summary>Gets or sets the command invoked with the chapter index.</summary>
++    public ICommand? JumpCommand
++    {
++        get => GetValue(JumpCommandProperty);
++        set => SetValue(JumpCommandProperty, value);
++    }
++
++    /// <summary>Gets the chapter the pointer is over, for the tooltip.</summary>
++    public string? HoveredChapter
++    {
++        get => GetValue(HoveredChapterProperty);
++        private set => SetValue(HoveredChapterProperty, value);
 +    }
 +
 +    /// <inheritdoc />
@@ -50,24 +67,51 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +    {
 +        ArgumentNullException.ThrowIfNull(context);
 +
-+        var starts = Starts;
++        var chapters = Chapters;
 +        var duration = Duration;
-+        if (starts is null || starts.Count == 0 || duration <= 0 || Bounds.Width <= 0)
++        if (chapters is null || chapters.Count == 0 || duration <= 0 || Bounds.Width <= 0)
 +        {
 +            return;
 +        }
 +
 +        var width = Bounds.Width;
 +        var height = Bounds.Height;
-+        foreach (var start in starts)
++        foreach (var chapter in chapters)
 +        {
-+            if (start <= 0 || start >= duration)
++            if (chapter.StartSeconds <= 0 || chapter.StartSeconds >= duration)
 +            {
 +                continue;
 +            }
 +
-+            var x = width * start / duration;
++            var x = width * chapter.StartSeconds / duration;
 +            context.FillRectangle(_fill, new Rect(x - 1, 0, Math.Max(2, width * 0.002), height));
++        }
++    }
++
++    /// <inheritdoc />
++    protected override void OnPointerMoved(PointerEventArgs e)
++    {
++        base.OnPointerMoved(e);
++        var index = HitTest(e.GetPosition(this).X);
++        HoveredChapter = index >= 0 ? Chapters?[index].Name ?? $"Chapter {index + 1}" : null;
++    }
++
++    /// <inheritdoc />
++    protected override void OnPointerExited(PointerEventArgs e)
++    {
++        base.OnPointerExited(e);
++        HoveredChapter = null;
++    }
++
++    /// <inheritdoc />
++    protected override void OnPointerPressed(PointerPressedEventArgs e)
++    {
++        base.OnPointerPressed(e);
++        var index = HitTest(e.GetPosition(this).X);
++        if (index >= 0 && JumpCommand is { } command && command.CanExecute(index))
++        {
++            command.Execute(index);
++            e.Handled = true;
 +        }
 +    }
 +
@@ -75,10 +119,37 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
 +    {
 +        base.OnPropertyChanged(change);
-+        if (change.Property == StartsProperty || change.Property == DurationProperty)
++        if (change.Property == ChaptersProperty || change.Property == DurationProperty)
 +        {
 +            InvalidateVisual();
 +        }
++    }
++
++    // Returns the index of the chapter whose tick is within a finger sized margin of x.
++    private int HitTest(double x)
++    {
++        var chapters = Chapters;
++        var duration = Duration;
++        if (chapters is null || chapters.Count == 0 || duration <= 0 || Bounds.Width <= 0)
++        {
++            return -1;
++        }
++
++        var width = Bounds.Width;
++        var best = -1;
++        var bestDistance = 14d;
++        for (var i = 0; i < chapters.Count; i++)
++        {
++            var chapterX = width * chapters[i].StartSeconds / duration;
++            var distance = Math.Abs(chapterX - x);
++            if (distance < bestDistance)
++            {
++                bestDistance = distance;
++                best = i;
++            }
++        }
++
++        return best;
 +    }
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs
@@ -375,6 +446,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      <Thickness x:Key="RowPadding">
          48,8,48,16
      </Thickness>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
+--- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-06 21:32:52.559573549 +1100
+@@ -49,6 +49,7 @@
+         services.AddSingleton<IImageUrlService, ImageUrlService>();
+         services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
+         services.AddSingleton<IBackdropService, BackdropService>();
++        services.AddSingleton<ISeerrService, SeerrService>();
+         services.AddSingleton<CardFactory>();
+         services.AddSingleton<PlaybackManager>();
+         services.AddSingleton<IServerEventService, ServerEventService>();
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
@@ -530,7 +612,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 21:23:48.416439640 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 21:40:49.162365069 +1100
 @@ -38,6 +38,42 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
@@ -657,7 +739,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -231,6 +209,91 @@
+@@ -231,6 +209,112 @@
                                                Symbol="FullScreenMaximize" />
                          </Button>
                      </StackPanel>
@@ -673,6 +755,25 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                                HorizontalAlignment="Center"
 +                                Orientation="Horizontal"
 +                                Spacing="16">
++                        <!--  Chapter skip: drawn as shapes so it does not depend on the icon font  -->
++                        <Button Classes="icon player"
++                                Command="{Binding PreviousChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_PreviousChapter}">
++                            <Path Width="16"
++                                  Height="14"
++                                  Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
++                        <Button Classes="icon player"
++                                Command="{Binding NextChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_NextChapter}">
++                            <Path Width="16"
++                                  Height="14"
++                                  Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
 +                        <Button Classes="icon player"
 +                                Command="{Binding PreviousCommand}"
 +                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
@@ -734,12 +835,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                                Minimum="0"
 +                                Value="{Binding PositionSeconds}" />
 +                        <!--  Chapter starts: a tick per chapter, no hit testing  -->
-+                        <controls:ChapterMarkers Height="10"
++                        <controls:ChapterMarkers Height="14"
 +                                                 Margin="9,0"
 +                                                 VerticalAlignment="Center"
++                                                 Chapters="{Binding Chapters}"
 +                                                 Duration="{Binding DurationSeconds}"
-+                                                 IsHitTestVisible="False"
-+                                                 Starts="{Binding Chapters}" />
++                                                 JumpCommand="{Binding JumpToChapterCommand}"
++                                                 ToolTip.Tip="{Binding $self.HoveredChapter}"
++                                                 ToolTip.ShowDelay="150" />
 +                    </Grid>
 +                    <TextBlock Grid.Column="2"
 +                               Margin="12,0,0,0"
@@ -749,7 +852,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Grid>
              </StackPanel>
          </Panel>
-@@ -258,7 +321,6 @@
+@@ -258,7 +342,6 @@
  
          <!--  Skip intro / credits  -->
          <Button Name="SkipSegmentButton"
@@ -1409,6 +1512,112 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:icon="@mipmap/ic_launcher"
                 android:roundIcon="@mipmap/ic_launcher_round"
                 android:banner="@mipmap/banner"
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
+--- ./src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs	2026-12-06 21:36:35.613286890 +1100
+@@ -0,0 +1,8 @@
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// A chapter of the playing item.
++/// </summary>
++/// <param name="StartSeconds">The chapter start, in seconds.</param>
++/// <param name="Name">The chapter name, when the server has one.</param>
++public sealed record ChapterModel(double StartSeconds, string? Name);
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs
+--- ./src/Jellyfin.Mvvm/Models/SeerrModels.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs	2026-12-06 21:32:25.548489174 +1100
+@@ -0,0 +1,90 @@
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// Seerr media availability, as returned in a media info payload.
++/// </summary>
++public enum SeerrMediaStatus
++{
++    /// <summary>Not tracked by Seerr.</summary>
++    Unknown = 0,
++
++    /// <summary>Requested, waiting for approval.</summary>
++    Pending = 2,
++
++    /// <summary>Approved and being fetched.</summary>
++    Processing = 3,
++
++    /// <summary>Some episodes are available.</summary>
++    PartiallyAvailable = 4,
++
++    /// <summary>Available in the library.</summary>
++    Available = 5
++}
++
++/// <summary>
++/// A movie or show returned by Seerr's discover or search endpoints.
++/// </summary>
++/// <param name="Id">The TMDB id.</param>
++/// <param name="MediaType">"movie" or "tv".</param>
++/// <param name="Title">The title.</param>
++/// <param name="Year">The release or first air year, when known.</param>
++/// <param name="PosterPath">The TMDB poster path, relative to the image CDN.</param>
++/// <param name="VoteAverage">The TMDB vote average.</param>
++/// <param name="Status">The Seerr availability, or unknown when untracked.</param>
++public sealed record SeerrMediaItem(
++    int Id,
++    string MediaType,
++    string Title,
++    int? Year,
++    string? PosterPath,
++    double VoteAverage,
++    SeerrMediaStatus Status);
++
++/// <summary>
++/// One season of a show, from Seerr's detail payload.
++/// </summary>
++/// <param name="SeasonNumber">The season number.</param>
++/// <param name="Name">The season name.</param>
++/// <param name="EpisodeCount">The number of episodes.</param>
++/// <param name="Status">The availability of that season.</param>
++public sealed record SeerrSeason(int SeasonNumber, string Name, int EpisodeCount, SeerrMediaStatus Status);
++
++/// <summary>
++/// A movie or show with its full Seerr detail.
++/// </summary>
++/// <param name="Id">The TMDB id.</param>
++/// <param name="MediaType">"movie" or "tv".</param>
++/// <param name="Title">The title.</param>
++/// <param name="Year">The release or first air year.</param>
++/// <param name="PosterPath">The TMDB poster path.</param>
++/// <param name="Overview">The synopsis.</param>
++/// <param name="Genres">The genre names.</param>
++/// <param name="Status">The overall availability.</param>
++/// <param name="Seasons">The seasons, for shows.</param>
++public sealed record SeerrTitleDetail(
++    int Id,
++    string MediaType,
++    string Title,
++    int? Year,
++    string? PosterPath,
++    string? Overview,
++    IReadOnlyList<string> Genres,
++    SeerrMediaStatus Status,
++    IReadOnlyList<SeerrSeason> Seasons);
++
++/// <summary>
++/// A request already made through Seerr.
++/// </summary>
++/// <param name="Id">The Seerr request id.</param>
++/// <param name="Title">The requested title.</param>
++/// <param name="Year">The release year.</param>
++/// <param name="PosterUrl">A ready to use poster url.</param>
++/// <param name="Status">The availability of the requested media.</param>
++/// <param name="Type">"movie" or "tv".</param>
++public sealed record SeerrRequestItem(
++    int Id,
++    string Title,
++    int? Year,
++    string? PosterUrl,
++    SeerrMediaStatus Status,
++    string Type);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs
 --- ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-12-06 21:19:23.234658046 +1100
@@ -1452,9 +1661,434 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ImageUrlServic
      public string? GetImageUrl(Guid itemId, ImageType imageType, string? tag, int? maxHeight = null, int? maxWidth = null, int? index = null)
      {
          var baseUrl = _sdkSettings.ServerUrl?.TrimEnd('/');
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
+--- ./src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs	2026-12-06 21:32:25.548526456 +1100
+@@ -0,0 +1,76 @@
++using Jellyfin.Mvvm.Models;
++
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Talks to Seerr through the Jellyfin Enhanced plugin, which proxies Seerr's api under the Jellyfin
++/// token. Everything here is a no-op when the plugin or Seerr is not configured.
++/// </summary>
++public interface ISeerrService
++{
++    /// <summary>
++    /// Gets a value indicating whether Seerr is configured and reachable through the plugin.
++    /// </summary>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>Whether Seerr can be used.</returns>
++    ValueTask<bool> IsAvailableAsync(CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Gets the trending titles.
++    /// </summary>
++    /// <param name="page">The page, starting at one.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>The titles.</returns>
++    ValueTask<IReadOnlyList<SeerrMediaItem>> GetTrendingAsync(int page, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Gets the discover list for a media type.
++    /// </summary>
++    /// <param name="mediaType">"movie" or "tv".</param>
++    /// <param name="page">The page, starting at one.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>The titles.</returns>
++    ValueTask<IReadOnlyList<SeerrMediaItem>> GetDiscoverAsync(string mediaType, int page, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Searches Seerr (TMDB) for a title.
++    /// </summary>
++    /// <param name="query">The search text.</param>
++    /// <param name="page">The page, starting at one.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>The matches.</returns>
++    ValueTask<IReadOnlyList<SeerrMediaItem>> SearchAsync(string query, int page, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Gets the full detail of a title.
++    /// </summary>
++    /// <param name="mediaType">"movie" or "tv".</param>
++    /// <param name="tmdbId">The TMDB id.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>The detail, or null when it could not be loaded.</returns>
++    ValueTask<SeerrTitleDetail?> GetDetailAsync(string mediaType, int tmdbId, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Requests a movie.
++    /// </summary>
++    /// <param name="tmdbId">The TMDB id.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>Whether the request was accepted.</returns>
++    ValueTask<bool> RequestMovieAsync(int tmdbId, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Requests a show, optionally only some seasons.
++    /// </summary>
++    /// <param name="tmdbId">The TMDB id.</param>
++    /// <param name="seasons">The seasons to request, or null for all.</param>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>Whether the request was accepted.</returns>
++    ValueTask<bool> RequestShowAsync(int tmdbId, IReadOnlyList<int>? seasons, CancellationToken cancellationToken);
++
++    /// <summary>
++    /// Gets the requests already made.
++    /// </summary>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns>The requests.</returns>
++    ValueTask<IReadOnlyList<SeerrRequestItem>> GetRequestsAsync(CancellationToken cancellationToken);
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
+--- ./src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 21:32:42.185455287 +1100
+@@ -0,0 +1,325 @@
++using System.Globalization;
++using System.Net.Http.Headers;
++using System.Net.Http.Json;
++using System.Text.Json;
++using Jellyfin.Mvvm.Models;
++
++namespace Jellyfin.Mvvm.Services;
++
++/// <inheritdoc />
++public sealed class SeerrService : ISeerrService
++{
++    private const string Prefix = "/JellyfinEnhanced";
++    private readonly JellyfinSdkSettings _settings;
++    private readonly HttpClient _http;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="SeerrService"/> class.
++    /// </summary>
++    /// <param name="settings">The sdk settings, used for the server url and token.</param>
++    /// <param name="httpClientFactory">The http client factory.</param>
++    public SeerrService(JellyfinSdkSettings settings, IHttpClientFactory httpClientFactory)
++    {
++        _settings = settings;
++        _http = httpClientFactory.CreateClient(HttpClientNames.Default);
++    }
++
++    private string? BaseUrl => _settings.ServerUrl?.TrimEnd('/');
++
++    /// <inheritdoc />
++    public async ValueTask<bool> IsAvailableAsync(CancellationToken cancellationToken)
++    {
++        using var document = await GetAsync("/jellyseerr/status", cancellationToken).ConfigureAwait(false);
++        return document is not null
++            && document.RootElement.TryGetProperty("active", out var active)
++            && active.ValueKind == JsonValueKind.True;
++    }
++
++    /// <inheritdoc />
++    public async ValueTask<IReadOnlyList<SeerrMediaItem>> GetTrendingAsync(int page, CancellationToken cancellationToken)
++    {
++        using var document = await GetAsync(
++            string.Create(CultureInfo.InvariantCulture, $"/jellyseerr/discover/trending?page={page}"),
++            cancellationToken).ConfigureAwait(false);
++        return ReadResults(document);
++    }
++
++    /// <inheritdoc />
++    public async ValueTask<IReadOnlyList<SeerrMediaItem>> GetDiscoverAsync(string mediaType, int page, CancellationToken cancellationToken)
++    {
++        var kind = string.Equals(mediaType, "tv", StringComparison.OrdinalIgnoreCase) ? "tv" : "movies";
++        using var document = await GetAsync(
++            string.Create(CultureInfo.InvariantCulture, $"/jellyseerr/discover/{kind}?page={page}"),
++            cancellationToken).ConfigureAwait(false);
++        return ReadResults(document);
++    }
++
++    /// <inheritdoc />
++    public async ValueTask<IReadOnlyList<SeerrMediaItem>> SearchAsync(string query, int page, CancellationToken cancellationToken)
++    {
++        if (string.IsNullOrWhiteSpace(query))
++        {
++            return [];
++        }
++
++        using var document = await GetAsync(
++            string.Create(CultureInfo.InvariantCulture, $"/jellyseerr/search?query={Uri.EscapeDataString(query)}&page={page}"),
++            cancellationToken).ConfigureAwait(false);
++        return ReadResults(document);
++    }
++
++    /// <inheritdoc />
++    public async ValueTask<SeerrTitleDetail?> GetDetailAsync(string mediaType, int tmdbId, CancellationToken cancellationToken)
++    {
++        var kind = string.Equals(mediaType, "tv", StringComparison.OrdinalIgnoreCase) ? "tv" : "movie";
++        using var document = await GetAsync(
++            string.Create(CultureInfo.InvariantCulture, $"/jellyseerr/{kind}/{tmdbId}"),
++            cancellationToken).ConfigureAwait(false);
++        if (document is null)
++        {
++            return null;
++        }
++
++        var root = document.RootElement;
++        var status = ReadMediaStatus(root);
++        var seasons = new List<SeerrSeason>();
++        if (root.TryGetProperty("seasons", out var seasonArray) && seasonArray.ValueKind == JsonValueKind.Array)
++        {
++            foreach (var season in seasonArray.EnumerateArray())
++            {
++                var number = ReadInt(season, "seasonNumber");
++                seasons.Add(new SeerrSeason(
++                    number,
++                    ReadString(season, "name") ?? $"Season {number}",
++                    ReadInt(season, "episodeCount"),
++                    ReadSeasonStatus(root, number)));
++            }
++        }
++
++        var genres = new List<string>();
++        if (root.TryGetProperty("genres", out var genreArray) && genreArray.ValueKind == JsonValueKind.Array)
++        {
++            foreach (var genre in genreArray.EnumerateArray())
++            {
++                if (ReadString(genre, "name") is { Length: > 0 } name)
++                {
++                    genres.Add(name);
++                }
++            }
++        }
++
++        return new SeerrTitleDetail(
++            ReadInt(root, "id") is var id and > 0 ? id : tmdbId,
++            kind,
++            ReadTitle(root) ?? string.Empty,
++            ReadYear(root),
++            ReadString(root, "posterPath"),
++            ReadString(root, "overview"),
++            genres,
++            status,
++            seasons);
++    }
++
++    /// <inheritdoc />
++    public ValueTask<bool> RequestMovieAsync(int tmdbId, CancellationToken cancellationToken)
++        => RequestAsync(new Dictionary<string, object> { ["mediaType"] = "movie", ["mediaId"] = tmdbId }, cancellationToken);
++
++    /// <inheritdoc />
++    public ValueTask<bool> RequestShowAsync(int tmdbId, IReadOnlyList<int>? seasons, CancellationToken cancellationToken)
++    {
++        var body = new Dictionary<string, object> { ["mediaType"] = "tv", ["mediaId"] = tmdbId };
++        if (seasons is { Count: > 0 })
++        {
++            body["seasons"] = seasons;
++        }
++
++        return RequestAsync(body, cancellationToken);
++    }
++
++    /// <inheritdoc />
++    public async ValueTask<IReadOnlyList<SeerrRequestItem>> GetRequestsAsync(CancellationToken cancellationToken)
++    {
++        using var document = await GetAsync("/arr/requests", cancellationToken).ConfigureAwait(false);
++        if (document is null || !document.RootElement.TryGetProperty("requests", out var requests) || requests.ValueKind != JsonValueKind.Array)
++        {
++            return [];
++        }
++
++        var items = new List<SeerrRequestItem>();
++        foreach (var request in requests.EnumerateArray())
++        {
++            items.Add(new SeerrRequestItem(
++                ReadInt(request, "id"),
++                ReadString(request, "title") ?? string.Empty,
++                ReadInt(request, "year") is var year and > 0 ? year : null,
++                ReadString(request, "posterUrl"),
++                ParseStatus(ReadString(request, "mediaStatus")),
++                ReadString(request, "type") ?? string.Empty));
++        }
++
++        return items;
++    }
++
++    private async ValueTask<bool> RequestAsync(Dictionary<string, object> body, CancellationToken cancellationToken)
++    {
++        var baseUrl = BaseUrl;
++        if (string.IsNullOrEmpty(baseUrl))
++        {
++            return false;
++        }
++
++        try
++        {
++            using var request = CreateRequest(HttpMethod.Post, baseUrl + Prefix + "/jellyseerr/request");
++            request.Content = JsonContent.Create(body);
++            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
++            return response.IsSuccessStatusCode;
++        }
++        catch (HttpRequestException)
++        {
++            return false;
++        }
++    }
++
++    private async ValueTask<JsonDocument?> GetAsync(string path, CancellationToken cancellationToken)
++    {
++        var baseUrl = BaseUrl;
++        if (string.IsNullOrEmpty(baseUrl))
++        {
++            return null;
++        }
++
++        try
++        {
++            using var request = CreateRequest(HttpMethod.Get, baseUrl + Prefix + path);
++            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
++            if (!response.IsSuccessStatusCode)
++            {
++                return null;
++            }
++
++            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
++            return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
++        }
++        catch (HttpRequestException)
++        {
++            return null;
++        }
++        catch (JsonException)
++        {
++            return null;
++        }
++    }
++
++    private HttpRequestMessage CreateRequest(HttpMethod method, string url)
++    {
++        var request = new HttpRequestMessage(method, url);
++        if (_settings.AccessToken is { Length: > 0 } token)
++        {
++            request.Headers.Authorization = new AuthenticationHeaderValue("MediaBrowser", $"Token=\"{token}\"");
++        }
++
++        return request;
++    }
++
++    private static IReadOnlyList<SeerrMediaItem> ReadResults(JsonDocument? document)
++    {
++        if (document is null || !document.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
++        {
++            return [];
++        }
++
++        var items = new List<SeerrMediaItem>();
++        foreach (var result in results.EnumerateArray())
++        {
++            var mediaType = ReadString(result, "mediaType");
++            if (mediaType is not ("movie" or "tv"))
++            {
++                continue;
++            }
++
++            var id = ReadInt(result, "id");
++            if (id <= 0)
++            {
++                continue;
++            }
++
++            items.Add(new SeerrMediaItem(
++                id,
++                mediaType,
++                ReadTitle(result) ?? string.Empty,
++                ReadYear(result),
++                ReadString(result, "posterPath"),
++                ReadDouble(result, "voteAverage"),
++                ReadMediaStatus(result)));
++        }
++
++        return items;
++    }
++
++    private static string? ReadTitle(JsonElement element)
++        => ReadString(element, "title") ?? ReadString(element, "name");
++
++    private static int? ReadYear(JsonElement element)
++    {
++        var date = ReadString(element, "releaseDate") ?? ReadString(element, "firstAirDate");
++        if (date is { Length: >= 4 } && int.TryParse(date[..4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var year))
++        {
++            return year;
++        }
++
++        return null;
++    }
++
++    private static SeerrMediaStatus ReadMediaStatus(JsonElement element)
++        => element.TryGetProperty("mediaInfo", out var info) && info.ValueKind == JsonValueKind.Object
++            ? ParseStatus(ReadInt(info, "status"))
++            : SeerrMediaStatus.Unknown;
++
++    private static SeerrMediaStatus ReadSeasonStatus(JsonElement detail, int seasonNumber)
++    {
++        if (detail.TryGetProperty("mediaInfo", out var info)
++            && info.ValueKind == JsonValueKind.Object
++            && info.TryGetProperty("seasons", out var seasons)
++            && seasons.ValueKind == JsonValueKind.Array)
++        {
++            foreach (var season in seasons.EnumerateArray())
++            {
++                if (ReadInt(season, "seasonNumber") == seasonNumber)
++                {
++                    return ParseStatus(ReadInt(season, "status"));
++                }
++            }
++        }
++
++        return SeerrMediaStatus.Unknown;
++    }
++
++    private static SeerrMediaStatus ParseStatus(string? name)
++        => name switch
++        {
++            "Pending" => SeerrMediaStatus.Pending,
++            "Processing" => SeerrMediaStatus.Processing,
++            "Partially Available" or "PartiallyAvailable" => SeerrMediaStatus.PartiallyAvailable,
++            "Available" => SeerrMediaStatus.Available,
++            _ => SeerrMediaStatus.Unknown
++        };
++
++    private static SeerrMediaStatus ParseStatus(int value) => value switch
++    {
++        2 => SeerrMediaStatus.Pending,
++        3 => SeerrMediaStatus.Processing,
++        4 => SeerrMediaStatus.PartiallyAvailable,
++        5 => SeerrMediaStatus.Available,
++        _ => SeerrMediaStatus.Unknown
++    };
++
++    private static string? ReadString(JsonElement element, string name)
++        => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
++
++    private static int ReadInt(JsonElement element, string name)
++        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
++
++    private static double ReadDouble(JsonElement element, string name)
++        => element.TryGetProperty(name, out var value) && value.TryGetDouble(out var result) ? result : 0;
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
+--- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 21:40:49.162170558 +1100
+@@ -384,6 +384,12 @@
+   <data name="Player_Previous" xml:space="preserve">
+     <value>Previous</value>
+   </data>
++  <data name="Player_PreviousChapter" xml:space="preserve">
++    <value>Previous chapter</value>
++  </data>
++  <data name="Player_NextChapter" xml:space="preserve">
++    <value>Next chapter</value>
++  </data>
+   <data name="Player_Next" xml:space="preserve">
+     <value>Next</value>
+   </data>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 21:25:11.052219905 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 21:36:49.010049361 +1100
 @@ -1,5 +1,6 @@
  using System.ComponentModel;
  using System.Globalization;
@@ -1474,7 +2108,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isOverlayVisible = true;
  
      [ObservableProperty]
-+    private IReadOnlyList<double> _chapters = [];
++    private IReadOnlyList<ChapterModel> _chapters = [];
 +
 +    [ObservableProperty]
 +    private Guid _currentItemId;
@@ -1595,8 +2229,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        Chapters = item.Chapters is { Count: > 0 } chapters
 +            ? chapters
 +                .Where(c => c.StartPositionTicks is > 0)
-+                .Select(c => c.StartPositionTicks!.Value / (double)TimeSpan.TicksPerSecond)
-+                .OrderBy(t => t)
++                .Select(c => new ChapterModel(c.StartPositionTicks!.Value / (double)TimeSpan.TicksPerSecond, c.Name))
++                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
 +    }
@@ -1646,7 +2280,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -671,35 +784,35 @@
+@@ -671,35 +784,97 @@
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -1655,6 +2289,68 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          Manager.TogglePause();
      }
  
++    /// <summary>
++    /// Seeks to a chapter by index.
++    /// </summary>
++    /// <param name="index">The chapter index.</param>
++    [RelayCommand]
++    private void JumpToChapter(int index)
++    {
++        if (index < 0 || index >= Chapters.Count)
++        {
++            return;
++        }
++
++        Manager.Seek(TimeSpan.FromSeconds(Chapters[index].StartSeconds));
++        NotifyInteraction();
++    }
++
++    /// <summary>
++    /// Seeks to the next chapter, or to the end of the item when there is none.
++    /// </summary>
++    [RelayCommand]
++    private void NextChapter()
++    {
++        var position = PositionSeconds;
++        for (var i = 0; i < Chapters.Count; i++)
++        {
++            if (Chapters[i].StartSeconds > position + 1)
++            {
++                JumpToChapter(i);
++                return;
++            }
++        }
++
++        Manager.Seek(TimeSpan.FromSeconds(DurationSeconds));
++    }
++
++    /// <summary>
++    /// Seeks to the start of the chapter being played, or to the previous one shortly after it started.
++    /// </summary>
++    [RelayCommand]
++    private void PreviousChapter()
++    {
++        var position = PositionSeconds;
++        var current = -1;
++        for (var i = 0; i < Chapters.Count; i++)
++        {
++            if (Chapters[i].StartSeconds <= position)
++            {
++                current = i;
++            }
++        }
++
++        if (current < 0)
++        {
++            Manager.Seek(TimeSpan.Zero);
++            return;
++        }
++
++        // Pressing again shortly after entering a chapter goes to the previous one.
++        var start = Chapters[current].StartSeconds;
++        JumpToChapter(position - start > 3 || current == 0 ? current : current - 1);
++    }
++
      [RelayCommand]
      private void SkipForward()
      {
@@ -1687,7 +2383,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          await Manager.PreviousAsync().ConfigureAwait(true);
      }
  
-@@ -730,7 +843,7 @@
+@@ -730,7 +905,7 @@
      [RelayCommand]
      private void ShowMenu(PlayerMenu menu)
      {
@@ -1696,7 +2392,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +860,7 @@
+@@ -747,7 +922,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -1705,7 +2401,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +883,7 @@
+@@ -770,7 +945,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
