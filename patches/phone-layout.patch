@@ -1,3 +1,328 @@
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
+--- ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 21:19:35.099515110 +1100
+@@ -0,0 +1,79 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++
++namespace Jellyfin.Avalonia.Controls;
++
++/// <summary>
++/// Draws a tick on the seek bar for every chapter start.
++/// </summary>
++public sealed class ChapterMarkers : Control
++{
++    /// <summary>
++    /// Defines the chapter start positions property.
++    /// </summary>
++    public static readonly StyledProperty<IReadOnlyList<double>?> StartsProperty =
++        AvaloniaProperty.Register<ChapterMarkers, IReadOnlyList<double>?>(nameof(Starts));
++
++    /// <summary>
++    /// Defines the media duration property, in seconds.
++    /// </summary>
++    public static readonly StyledProperty<double> DurationProperty =
++        AvaloniaProperty.Register<ChapterMarkers, double>(nameof(Duration));
++
++    private static readonly IBrush _fill = new SolidColorBrush(Colors.White, 0.55);
++
++    /// <summary>
++    /// Gets or sets the chapter start positions in seconds.
++    /// </summary>
++    public IReadOnlyList<double>? Starts
++    {
++        get => GetValue(StartsProperty);
++        set => SetValue(StartsProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets the media duration in seconds.
++    /// </summary>
++    public double Duration
++    {
++        get => GetValue(DurationProperty);
++        set => SetValue(DurationProperty, value);
++    }
++
++    /// <inheritdoc />
++    public override void Render(DrawingContext context)
++    {
++        ArgumentNullException.ThrowIfNull(context);
++
++        var starts = Starts;
++        var duration = Duration;
++        if (starts is null || starts.Count == 0 || duration <= 0 || Bounds.Width <= 0)
++        {
++            return;
++        }
++
++        var width = Bounds.Width;
++        var height = Bounds.Height;
++        foreach (var start in starts)
++        {
++            if (start <= 0 || start >= duration)
++            {
++                continue;
++            }
++
++            var x = width * start / duration;
++            context.FillRectangle(_fill, new Rect(x - 1, 0, Math.Max(2, width * 0.002), height));
++        }
++    }
++
++    /// <inheritdoc />
++    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
++    {
++        base.OnPropertyChanged(change);
++        if (change.Property == StartsProperty || change.Property == DurationProperty)
++        {
++            InvalidateVisual();
++        }
++    }
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs
+--- ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	2026-12-06 21:19:35.100120738 +1100
+@@ -0,0 +1,238 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++using Avalonia.Media.Imaging;
++using Avalonia.Threading;
++using Jellyfin.Mvvm.Services;
++using Microsoft.Extensions.DependencyInjection;
++
++namespace Jellyfin.Avalonia.Controls;
++
++/// <summary>
++/// Shows the trickplay frame that covers the current position, cropped out of its tile image.
++/// </summary>
++public sealed class TrickplayPreview : Control
++{
++    /// <summary>Item whose trickplay tiles are shown.</summary>
++    public static readonly StyledProperty<Guid> ItemIdProperty =
++        AvaloniaProperty.Register<TrickplayPreview, Guid>(nameof(ItemId));
++
++    /// <summary>Trickplay width the server generated (the key of the item's trickplay dictionary).</summary>
++    public static readonly StyledProperty<int> WidthProperty =
++        AvaloniaProperty.Register<TrickplayPreview, int>(nameof(Width));
++
++    /// <summary>Seconds between two trickplay frames.</summary>
++    public static readonly StyledProperty<double> IntervalProperty =
++        AvaloniaProperty.Register<TrickplayPreview, double>(nameof(Interval), 10d);
++
++    /// <summary>Frames per tile row.</summary>
++    public static readonly StyledProperty<int> TileWidthProperty =
++        AvaloniaProperty.Register<TrickplayPreview, int>(nameof(TileWidth), 10);
++
++    /// <summary>Frames per tile column.</summary>
++    public static readonly StyledProperty<int> TileHeightProperty =
++        AvaloniaProperty.Register<TrickplayPreview, int>(nameof(TileHeight), 10);
++
++    /// <summary>Width of a single frame.</summary>
++    public static readonly StyledProperty<int> FrameWidthProperty =
++        AvaloniaProperty.Register<TrickplayPreview, int>(nameof(FrameWidth));
++
++    /// <summary>Height of a single frame.</summary>
++    public static readonly StyledProperty<int> FrameHeightProperty =
++        AvaloniaProperty.Register<TrickplayPreview, int>(nameof(FrameHeight));
++
++    /// <summary>Playback position, in seconds.</summary>
++    public static readonly StyledProperty<double> PositionProperty =
++        AvaloniaProperty.Register<TrickplayPreview, double>(nameof(Position));
++
++    private readonly Dictionary<int, Bitmap?> _tiles = [];
++    private readonly HashSet<int> _loading = [];
++    private readonly HttpClient _http;
++    private readonly IImageUrlService _urls;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="TrickplayPreview"/> class.
++    /// </summary>
++    public TrickplayPreview()
++    {
++        _http = App.Services.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientNames.Default);
++        _urls = App.Services.GetRequiredService<IImageUrlService>();
++        IsHitTestVisible = false;
++    }
++
++    /// <inheritdoc />
++    public Guid ItemId
++    {
++        get => GetValue(ItemIdProperty);
++        set => SetValue(ItemIdProperty, value);
++    }
++
++    /// <inheritdoc />
++    public int Width
++    {
++        get => GetValue(WidthProperty);
++        set => SetValue(WidthProperty, value);
++    }
++
++    /// <inheritdoc />
++    public double Interval
++    {
++        get => GetValue(IntervalProperty);
++        set => SetValue(IntervalProperty, value);
++    }
++
++    /// <inheritdoc />
++    public int TileWidth
++    {
++        get => GetValue(TileWidthProperty);
++        set => SetValue(TileWidthProperty, value);
++    }
++
++    /// <inheritdoc />
++    public int TileHeight
++    {
++        get => GetValue(TileHeightProperty);
++        set => SetValue(TileHeightProperty, value);
++    }
++
++    /// <inheritdoc />
++    public int FrameWidth
++    {
++        get => GetValue(FrameWidthProperty);
++        set => SetValue(FrameWidthProperty, value);
++    }
++
++    /// <inheritdoc />
++    public int FrameHeight
++    {
++        get => GetValue(FrameHeightProperty);
++        set => SetValue(FrameHeightProperty, value);
++    }
++
++    /// <inheritdoc />
++    public double Position
++    {
++        get => GetValue(PositionProperty);
++        set => SetValue(PositionProperty, value);
++    }
++
++    /// <inheritdoc />
++    public override void Render(DrawingContext context)
++    {
++        ArgumentNullException.ThrowIfNull(context);
++
++        if (!TryGetCell(out var tile, out var source))
++        {
++            return;
++        }
++
++        var bitmap = GetTile(tile);
++        if (bitmap is null)
++        {
++            return;
++        }
++
++        var destination = new Rect(Bounds.Size);
++        var scale = Math.Min(destination.Width / source.Width, destination.Height / source.Height);
++        if (scale <= 0)
++        {
++            return;
++        }
++
++        var drawn = new Rect(
++            destination.Center.X - (source.Width * scale / 2),
++            destination.Center.Y - (source.Height * scale / 2),
++            source.Width * scale,
++            source.Height * scale);
++        context.DrawImage(bitmap, source, drawn);
++    }
++
++    /// <inheritdoc />
++    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
++    {
++        base.OnPropertyChanged(change);
++        if (change.Property == PositionProperty || change.Property == ItemIdProperty || change.Property == WidthProperty)
++        {
++            InvalidateVisual();
++        }
++    }
++
++    private bool TryGetCell(out int tileIndex, out Rect source)
++    {
++        tileIndex = 0;
++        source = default;
++        if (ItemId == Guid.Empty || Width <= 0 || Interval <= 0 || TileWidth <= 0 || TileHeight <= 0
++            || FrameWidth <= 0 || FrameHeight <= 0)
++        {
++            return false;
++        }
++
++        var frame = (int)Math.Floor(Math.Max(0, Position) / Interval);
++        var perTile = TileWidth * TileHeight;
++        tileIndex = frame / perTile;
++        var cell = frame % perTile;
++        source = new Rect(
++            (cell % TileWidth) * FrameWidth,
++            (cell / TileWidth) * FrameHeight,
++            FrameWidth,
++            FrameHeight);
++        return true;
++    }
++
++    private Bitmap? GetTile(int index)
++    {
++        if (_tiles.TryGetValue(index, out var cached))
++        {
++            return cached;
++        }
++
++        if (!_loading.Add(index))
++        {
++            return null;
++        }
++
++        var url = _urls.GetTrickplayTileUrl(ItemId, Width, index);
++        if (url is null)
++        {
++            _loading.Remove(index);
++            return null;
++        }
++
++        _ = LoadAsync(index, url);
++        return null;
++    }
++
++    private async Task LoadAsync(int index, string url)
++    {
++        Bitmap? bitmap = null;
++        try
++        {
++            var bytes = await _http.GetByteArrayAsync(url).ConfigureAwait(false);
++            using var stream = new MemoryStream(bytes);
++            bitmap = new Bitmap(stream);
++        }
++        catch (HttpRequestException)
++        {
++            // Missing tile (not generated yet) is not an error worth surfacing.
++        }
++        catch (IOException)
++        {
++        }
++        finally
++        {
++            _loading.Remove(index);
++        }
++
++        await Dispatcher.UIThread.InvokeAsync(() =>
++        {
++            // Keep the cache small: a scrub rarely spans more than a couple of tiles.
++            if (_tiles.Count > 4)
++            {
++                _tiles.Clear();
++            }
++
++            _tiles[index] = bitmap;
++            InvalidateVisual();
++        });
++    }
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-02 03:29:51.654182804 +1100
@@ -205,7 +530,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 01:07:04.190072429 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 21:23:48.416439640 +1100
 @@ -38,6 +38,42 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
@@ -332,7 +657,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -231,6 +209,69 @@
+@@ -231,6 +209,91 @@
                                                Symbol="FullScreenMaximize" />
                          </Button>
                      </StackPanel>
@@ -381,6 +706,20 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                        </Button>
 +                    </StackPanel>
 +                </Grid>
++                <!--  Frame preview while scrubbing (trickplay)  -->
++                <controls:TrickplayPreview Height="110"
++                                           Margin="0,0,0,6"
++                                           HorizontalAlignment="Right"
++                                           Interval="{Binding TrickplayIntervalSeconds}"
++                                           IsVisible="{Binding IsSeekPreviewVisible}"
++                                           ItemId="{Binding CurrentItemId}"
++                                           Position="{Binding PositionSeconds}"
++                                           TileHeight="{Binding TrickplayTileHeight}"
++                                           TileWidth="{Binding TrickplayTileWidth}"
++                                           Width="{Binding TrickplayWidth}"
++                                           FrameHeight="{Binding TrickplayFrameHeight}"
++                                           FrameWidth="{Binding TrickplayFrameWidth}" />
++
 +                <Grid ColumnDefinitions="Auto,*,Auto"
 +                      VerticalAlignment="Center">
 +                    <TextBlock Grid.Column="0"
@@ -388,12 +727,20 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                               VerticalAlignment="Center"
 +                               FontWeight="SemiBold"
 +                               Text="{Binding PositionText}" />
-+                    <Slider Grid.Column="1"
-+                            Name="SeekSlider"
-+                            VerticalAlignment="Center"
-+                            Maximum="{Binding DurationSeconds}"
-+                            Minimum="0"
-+                            Value="{Binding PositionSeconds}" />
++                    <Grid Grid.Column="1"
++                          VerticalAlignment="Center">
++                        <Slider Name="SeekSlider"
++                                Maximum="{Binding DurationSeconds}"
++                                Minimum="0"
++                                Value="{Binding PositionSeconds}" />
++                        <!--  Chapter starts: a tick per chapter, no hit testing  -->
++                        <controls:ChapterMarkers Height="10"
++                                                 Margin="9,0"
++                                                 VerticalAlignment="Center"
++                                                 Duration="{Binding DurationSeconds}"
++                                                 IsHitTestVisible="False"
++                                                 Starts="{Binding Chapters}" />
++                    </Grid>
 +                    <TextBlock Grid.Column="2"
 +                               Margin="12,0,0,0"
 +                               VerticalAlignment="Center"
@@ -402,7 +749,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Grid>
              </StackPanel>
          </Panel>
-@@ -258,7 +299,6 @@
+@@ -258,7 +321,6 @@
  
          <!--  Skip intro / credits  -->
          <Button Name="SkipSegmentButton"
@@ -839,14 +1186,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.
              </Grid>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-06 00:05:53.927440275 +1100
-@@ -0,0 +1,128 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-06 21:21:22.559285295 +1100
+@@ -0,0 +1,142 @@
 +using Android.App;
 +using Android.OS;
 +using Android.Views;
 +using AndroidX.Core.View;
++using Android.Content.PM;
 +using Avalonia.Controls;
 +using Jellyfin.Avalonia.Services;
++using Jellyfin.Mvvm.Services;
 +
 +namespace Jellyfin.Avalonia.Android;
 +
@@ -856,6 +1205,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +/// </summary>
 +internal sealed class AndroidFullScreenService : IFullScreenService
 +{
++    private readonly IDeviceInfo _deviceInfo;
 +    private bool _isFullScreen;
 +    private TopLevel? _topLevel;
 +    private Control? _root;
@@ -863,8 +1213,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +    /// <summary>
 +    /// Initializes a new instance of the <see cref="AndroidFullScreenService"/> class.
 +    /// </summary>
-+    public AndroidFullScreenService()
++    /// <summary>
++    /// Initializes a new instance of the <see cref="AndroidFullScreenService"/> class.
++    /// </summary>
++    /// <param name="deviceInfo">The device info, used to tell phones from TVs.</param>
++    public AndroidFullScreenService(IDeviceInfo deviceInfo)
 +    {
++        _deviceInfo = deviceInfo;
 +        Instance = this;
 +    }
 +
@@ -925,6 +1280,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        }
 +
 +        _isFullScreen = fullScreen;
++
++        // Phones hold a video in landscape; TVs keep whatever orientation they have.
++        if (_deviceInfo.FormFactor == DeviceFormFactor.Mobile)
++        {
++            activity.RequestedOrientation = fullScreen ? ScreenOrientation.SensorLandscape : ScreenOrientation.Unspecified;
++        }
 +
 +        // Drawing under the bars needs the window to stop fitting the system windows as well.
 +        WindowCompat.SetDecorFitsSystemWindows(window, !fullScreen);
@@ -1048,10 +1409,119 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:icon="@mipmap/ic_launcher"
                 android:roundIcon="@mipmap/ic_launcher_round"
                 android:banner="@mipmap/banner"
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs
+--- ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-12-06 21:19:23.234658046 +1100
+@@ -72,6 +72,15 @@
+     string? GetChapterImageUrl(Guid itemId, int chapterIndex, string? imageTag, int maxWidth);
+ 
+     /// <summary>
++    /// Gets the url of a trickplay tile image.
++    /// </summary>
++    /// <param name="itemId">The item id.</param>
++    /// <param name="width">The trickplay width the server generated.</param>
++    /// <param name="index">The tile index.</param>
++    /// <returns>The url, or null when the server url is unknown.</returns>
++    string? GetTrickplayTileUrl(Guid itemId, int width, int index);
++
++    /// <summary>
+     /// Gets the url of an image.
+     /// </summary>
+     /// <param name="itemId">The item id.</param>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ImageUrlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ImageUrlService.cs
+--- ./src/Jellyfin.Mvvm/Services/ImageUrlService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ImageUrlService.cs	2026-12-06 21:19:23.234792445 +1100
+@@ -104,6 +104,20 @@
+         => GetImageUrl(itemId, ImageType.Chapter, imageTag, maxWidth: maxWidth, index: chapterIndex);
+ 
+     /// <inheritdoc />
++    public string? GetTrickplayTileUrl(Guid itemId, int width, int index)
++    {
++        var baseUrl = _sdkSettings.ServerUrl?.TrimEnd('/');
++        if (string.IsNullOrEmpty(baseUrl) || itemId == Guid.Empty || width <= 0 || index < 0)
++        {
++            return null;
++        }
++
++        return string.Create(
++            CultureInfo.InvariantCulture,
++            $"{baseUrl}/Videos/{itemId:N}/Trickplay/{width}/{index}.jpg");
++    }
++
++    /// <inheritdoc />
+     public string? GetImageUrl(Guid itemId, ImageType imageType, string? tag, int? maxHeight = null, int? maxWidth = null, int? index = null)
+     {
+         var baseUrl = _sdkSettings.ServerUrl?.TrimEnd('/');
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 01:22:17.213929104 +1100
-@@ -285,6 +285,15 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 21:25:11.052219905 +1100
+@@ -1,5 +1,6 @@
+ using System.ComponentModel;
+ using System.Globalization;
++using System.Text.Json;
+ using CommunityToolkit.Mvvm.ComponentModel;
+ using CommunityToolkit.Mvvm.Input;
+ using Jellyfin.Mvvm.Models;
+@@ -22,6 +23,7 @@
+     private readonly IPreferencesService _preferencesService;
+     private readonly IImageUrlService _imageUrlService;
+     private readonly IBackdropService _backdropService;
++    private readonly ILibraryService _libraryService;
+     private readonly Timer _overlayTimer;
+     private Timer? _nextUpTimer;
+     private DateTime _lastActivity = DateTime.UtcNow;
+@@ -31,6 +33,33 @@
+     private bool _isOverlayVisible = true;
+ 
+     [ObservableProperty]
++    private IReadOnlyList<double> _chapters = [];
++
++    [ObservableProperty]
++    private Guid _currentItemId;
++
++    [ObservableProperty]
++    private bool _hasTrickplay;
++
++    [ObservableProperty]
++    private int _trickplayWidth;
++
++    [ObservableProperty]
++    private int _trickplayFrameWidth;
++
++    [ObservableProperty]
++    private int _trickplayFrameHeight;
++
++    [ObservableProperty]
++    private int _trickplayTileWidth = 10;
++
++    [ObservableProperty]
++    private int _trickplayTileHeight = 10;
++
++    [ObservableProperty]
++    private double _trickplayIntervalSeconds = 10;
++
++    [ObservableProperty]
+     private bool _isSeekPreviewVisible;
+ 
+     [ObservableProperty]
+@@ -142,13 +171,15 @@
+         PlaybackManager playbackManager,
+         IPreferencesService preferencesService,
+         IImageUrlService imageUrlService,
+-        IBackdropService backdropService)
++        IBackdropService backdropService,
++        ILibraryService libraryService)
+         : base(navigationService, applicationService)
+     {
+         Manager = playbackManager;
+         _preferencesService = preferencesService;
+         _imageUrlService = imageUrlService;
+         _backdropService = backdropService;
++        _libraryService = libraryService;
+         _zoomMode = preferencesService.Playback.ZoomMode;
+ 
+         Manager.PropertyChanged += OnManagerPropertyChanged;
+@@ -285,6 +316,15 @@
      }
  
      /// <summary>
@@ -1067,7 +1537,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      /// Seek while the controls are hidden, showing only a small progress indicator.
      /// </summary>
      /// <param name="forward">Whether to seek forward.</param>
-@@ -310,7 +319,7 @@
+@@ -310,7 +350,7 @@
      public void BeginSeek()
      {
          _isSeeking = true;
@@ -1076,7 +1546,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -397,11 +406,9 @@
+@@ -397,11 +437,9 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -1090,16 +1560,93 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.Position):
                  if (!_isSeeking)
-@@ -464,7 +471,7 @@
+@@ -464,9 +502,84 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
 -        ReportActivity();
++        CurrentItemId = item.Id ?? Guid.Empty;
++        _ = LoadItemDetailsAsync(item);
 +        ReportActivity();  // show the controls briefly when a new item starts
++    }
++
++    private async Task LoadItemDetailsAsync(BaseItemDto item)
++    {
++        try
++        {
++            // The playback item is a slim projection: chapters and trickplay only come with the full item.
++            var source = item;
++            if (item.Id is { } id && (item.Chapters is null || item.Trickplay?.AdditionalData is null))
++            {
++                source = await _libraryService.GetItemAsync(id, CancellationToken.None).ConfigureAwait(true) ?? item;
++            }
++
++            LoadChapters(source);
++            LoadTrickplay(source);
++        }
++        catch (HttpRequestException)
++        {
++            // Details are a nicety; playback must not fail because they could not be loaded.
++        }
++    }
++
++    private void LoadChapters(BaseItemDto item)
++    {
++        Chapters = item.Chapters is { Count: > 0 } chapters
++            ? chapters
++                .Where(c => c.StartPositionTicks is > 0)
++                .Select(c => c.StartPositionTicks!.Value / (double)TimeSpan.TicksPerSecond)
++                .OrderBy(t => t)
++                .ToList()
++            : [];
++    }
++
++    private void LoadTrickplay(BaseItemDto item)
++    {
++        HasTrickplay = false;
++
++        // The SDK models the trickplay map as a class with additional data: width -> info object.
++        if (item.Trickplay?.AdditionalData is not { Count: > 0 } map)
++        {
++            return;
++        }
++
++        var entry = map
++            .Select(pair => (Width: int.TryParse(pair.Key, out var w) ? w : 0, pair.Value))
++            .Where(pair => pair.Width > 0)
++            .OrderByDescending(pair => pair.Width)
++            .FirstOrDefault();
++        if (entry.Width <= 0 || entry.Value is null)
++        {
++            return;
++        }
++
++        try
++        {
++            using var document = JsonDocument.Parse(JsonSerializer.Serialize(entry.Value));
++            var root = document.RootElement;
++            TrickplayWidth = entry.Width;
++            TrickplayFrameWidth = ReadInt(root, "Width");
++            TrickplayFrameHeight = ReadInt(root, "Height");
++            TrickplayTileWidth = ReadInt(root, "TileWidth") is var tw and > 0 ? tw : 10;
++            TrickplayTileHeight = ReadInt(root, "TileHeight") is var th and > 0 ? th : 10;
++            var interval = ReadInt(root, "Interval");
++            TrickplayIntervalSeconds = interval > 0 ? interval / 1000d : 10;
++            HasTrickplay = TrickplayFrameWidth > 0 && TrickplayFrameHeight > 0;
++        }
++        catch (JsonException)
++        {
++            HasTrickplay = false;
++        }
      }
  
++    private static int ReadInt(JsonElement element, string name)
++        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
++
      private void UpdateAudioOptions()
-@@ -671,35 +678,35 @@
+     {
+         AudioOptions = Manager.AudioStreams
+@@ -671,35 +784,35 @@
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -1140,7 +1687,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          await Manager.PreviousAsync().ConfigureAwait(true);
      }
  
-@@ -730,7 +737,7 @@
+@@ -730,7 +843,7 @@
      [RelayCommand]
      private void ShowMenu(PlayerMenu menu)
      {
@@ -1149,7 +1696,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +754,7 @@
+@@ -747,7 +860,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -1158,7 +1705,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +777,7 @@
+@@ -770,7 +883,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
