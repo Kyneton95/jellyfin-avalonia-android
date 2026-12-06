@@ -1,10 +1,12 @@
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
 --- ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 21:36:43.771439556 +1100
-@@ -0,0 +1,150 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 22:31:40.547894747 +1100
+@@ -0,0 +1,212 @@
 +using System.Windows.Input;
 +using Avalonia;
 +using Avalonia.Controls;
++using Avalonia.Controls.Primitives;
++using Avalonia.Data;
 +using Avalonia.Input;
 +using Avalonia.Media;
 +using Jellyfin.Mvvm.Models;
@@ -30,9 +32,22 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +
 +    /// <summary>Defines the chapter currently under the pointer.</summary>
 +    public static readonly StyledProperty<string?> HoveredChapterProperty =
-+        AvaloniaProperty.Register<ChapterMarkers, string?>(nameof(HoveredChapter));
++        AvaloniaProperty.Register<ChapterMarkers, string?>(
++            nameof(HoveredChapter),
++            defaultBindingMode: BindingMode.TwoWay);
 +
 +    private static readonly IBrush _fill = new SolidColorBrush(Colors.White, 0.55);
++
++    private string? _tipText;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="ChapterMarkers"/> class.
++    /// </summary>
++    public ChapterMarkers()
++    {
++        ToolTip.SetPlacement(this, PlacementMode.Pointer);
++        ToolTip.SetShowDelay(this, 100);
++    }
 +
 +    /// <summary>Gets or sets the chapters.</summary>
 +    public IReadOnlyList<ChapterModel>? Chapters
@@ -55,7 +70,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +        set => SetValue(JumpCommandProperty, value);
 +    }
 +
-+    /// <summary>Gets the chapter the pointer is over, for the tooltip.</summary>
++    /// <summary>Gets or sets the chapter the pointer is over; the player shows it as a hint.</summary>
 +    public string? HoveredChapter
 +    {
 +        get => GetValue(HoveredChapterProperty);
@@ -92,8 +107,22 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +    protected override void OnPointerMoved(PointerEventArgs e)
 +    {
 +        base.OnPointerMoved(e);
-+        var index = HitTest(e.GetPosition(this).X);
-+        HoveredChapter = index >= 0 ? Chapters?[index].Name ?? $"Chapter {index + 1}" : null;
++
++        // The chapter under the pointer, not just the tick itself: hovering anywhere on the bar names
++        // the chapter you are pointing at.
++        var index = ChapterAt(e.GetPosition(this).X);
++        var text = index >= 0
++            ? Chapters![index].Name is { Length: > 0 } name ? name : $"Chapter {index + 1}"
++            : null;
++        HoveredChapter = text;
++
++        // The tip has to be set as the pointer moves: binding ToolTip.Tip evaluates once, when it opens.
++        if (!string.Equals(text, _tipText, StringComparison.Ordinal))
++        {
++            _tipText = text;
++            ToolTip.SetTip(this, text);
++            ToolTip.SetIsOpen(this, text is not null);
++        }
 +    }
 +
 +    /// <inheritdoc />
@@ -101,6 +130,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +    {
 +        base.OnPointerExited(e);
 +        HoveredChapter = null;
++        _tipText = null;
++        ToolTip.SetIsOpen(this, false);
 +    }
 +
 +    /// <inheritdoc />
@@ -123,6 +154,37 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +        {
 +            InvalidateVisual();
 +        }
++
++        // The player hides its overlay without a pointer exit; do not leave the tip hanging.
++        if (change.Property == IsHitTestVisibleProperty && !IsHitTestVisible)
++        {
++            _tipText = null;
++            HoveredChapter = null;
++            ToolTip.SetIsOpen(this, false);
++        }
++    }
++
++    // Returns the chapter covering a point on the bar: the last one that started at or before it.
++    private int ChapterAt(double x)
++    {
++        var chapters = Chapters;
++        var duration = Duration;
++        if (chapters is null || chapters.Count == 0 || duration <= 0 || Bounds.Width <= 0)
++        {
++            return -1;
++        }
++
++        var position = Math.Max(0, x) / Bounds.Width * duration;
++        var found = 0;
++        for (var i = 0; i < chapters.Count; i++)
++        {
++            if (chapters[i].StartSeconds <= position)
++            {
++                found = i;
++            }
++        }
++
++        return found;
 +    }
 +
 +    // Returns the index of the chapter whose tick is within a finger sized margin of x.
@@ -848,8 +910,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 21:40:49.162365069 +1100
-@@ -38,6 +38,42 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-06 22:34:00.022072799 +1100
+@@ -38,6 +38,48 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
          </Style>
@@ -875,6 +937,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        <Style Selector=".compact Grid#TitleBar">
 +            <Setter Property="Margin" Value="12,12,12,0" />
 +        </Style>
++        <Style Selector="Button.chapter">
++            <Setter Property="Padding" Value="4" />
++            <Setter Property="MinWidth" Value="0" />
++            <Setter Property="Width" Value="28" />
++            <Setter Property="Height" Value="28" />
++        </Style>
 +        <Style Selector=".compact StackPanel#TransportControls">
 +            <Setter Property="Spacing" Value="6" />
 +        </Style>
@@ -892,7 +960,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      </controls:PageView.Styles>
  
      <Grid>
-@@ -92,9 +128,9 @@
+@@ -92,9 +134,9 @@
                         IsHitTestVisible="False" />
  
              <!--  Title  -->
@@ -904,7 +972,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <Button Grid.Column="0"
                          Margin="0,0,16,0"
                          VerticalAlignment="Top"
-@@ -121,67 +157,9 @@
+@@ -121,67 +163,9 @@
                                 Text="{Binding Subtitle}"
                                 TextTrimming="CharacterEllipsis" />
                  </StackPanel>
@@ -975,7 +1043,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -231,6 +209,112 @@
+@@ -231,6 +215,120 @@
                                                Symbol="FullScreenMaximize" />
                          </Button>
                      </StackPanel>
@@ -986,30 +1054,40 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                        VerticalAlignment="Bottom"
 +                        Spacing="8">
 +                <Grid ColumnDefinitions="*,Auto,*">
++                    <!--  Current chapter, with small skip buttons beside it  -->
++                    <StackPanel Grid.Column="0"
++                                VerticalAlignment="Center"
++                                IsVisible="{Binding HasChapterLabel}"
++                                Orientation="Horizontal"
++                                Spacing="4">
++                        <Button Classes="icon player chapter"
++                                Command="{Binding PreviousChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_PreviousChapter}">
++                            <Path Width="10"
++                                  Height="9"
++                                  Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
++                        <TextBlock VerticalAlignment="Center"
++                                   Classes="caption"
++                                   Text="{Binding ChapterLabel}" />
++                        <Button Classes="icon player chapter"
++                                Command="{Binding NextChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_NextChapter}">
++                            <Path Width="10"
++                                  Height="9"
++                                  Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
++                    </StackPanel>
++
 +                    <StackPanel Name="TransportControls"
 +                                Grid.Column="1"
 +                                HorizontalAlignment="Center"
 +                                Orientation="Horizontal"
 +                                Spacing="16">
-+                        <!--  Chapter skip: drawn as shapes so it does not depend on the icon font  -->
-+                        <Button Classes="icon player"
-+                                Command="{Binding PreviousChapterCommand}"
-+                                ToolTip.Tip="{x:Static strings:Strings.Player_PreviousChapter}">
-+                            <Path Width="16"
-+                                  Height="14"
-+                                  Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
-+                                  Fill="{DynamicResource OnImageBrush}"
-+                                  Stretch="Uniform" />
-+                        </Button>
-+                        <Button Classes="icon player"
-+                                Command="{Binding NextChapterCommand}"
-+                                ToolTip.Tip="{x:Static strings:Strings.Player_NextChapter}">
-+                            <Path Width="16"
-+                                  Height="14"
-+                                  Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
-+                                  Fill="{DynamicResource OnImageBrush}"
-+                                  Stretch="Uniform" />
-+                        </Button>
 +                        <Button Classes="icon player"
 +                                Command="{Binding PreviousCommand}"
 +                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
@@ -1076,9 +1154,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                                                 VerticalAlignment="Center"
 +                                                 Chapters="{Binding Chapters}"
 +                                                 Duration="{Binding DurationSeconds}"
-+                                                 JumpCommand="{Binding JumpToChapterCommand}"
-+                                                 ToolTip.Tip="{Binding $self.HoveredChapter}"
-+                                                 ToolTip.ShowDelay="150" />
++                                                 JumpCommand="{Binding JumpToChapterCommand}" />
 +                    </Grid>
 +                    <TextBlock Grid.Column="2"
 +                               Margin="12,0,0,0"
@@ -1088,7 +1164,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Grid>
              </StackPanel>
          </Panel>
-@@ -258,7 +342,6 @@
+@@ -258,7 +356,6 @@
  
          <!--  Skip intro / credits  -->
          <Button Name="SkipSegmentButton"
@@ -1857,8 +1933,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs 
 +public sealed record ChapterModel(double StartSeconds, string? Name);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 22:03:43.587436202 +1100
-@@ -0,0 +1,69 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 22:22:23.924868666 +1100
+@@ -0,0 +1,92 @@
 +using System.Windows.Input;
 +using CommunityToolkit.Mvvm.ComponentModel;
 +
@@ -1874,13 +1950,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.c
 +    /// </summary>
 +    /// <param name="item">The Seerr media item.</param>
 +    /// <param name="command">The command run when the card is activated.</param>
-+    public SeerrCardModel(SeerrMediaItem item, ICommand command)
++    /// <param name="statusText">Overrides the subtitle status line, for request rows.</param>
++    /// <param name="posterUrl">Overrides the poster url, for request rows.</param>
++    public SeerrCardModel(SeerrMediaItem item, ICommand command, string? statusText = null, string? posterUrl = null)
 +    {
++        StatusText = statusText;
 +        TmdbId = item.Id;
 +        MediaType = item.MediaType;
 +        Title = item.Title;
 +        Year = item.Year;
-+        PosterUrl = BuildPosterUrl(item.PosterPath);
++        PosterUrl = posterUrl ?? BuildPosterUrl(item.PosterPath);
 +        Status = item.Status;
 +        Command = command;
 +    }
@@ -1903,18 +1982,38 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.c
 +    /// <summary>Gets the availability status.</summary>
 +    public SeerrMediaStatus Status { get; }
 +
++    /// <summary>Gets the status line override, when set.</summary>
++    public string? StatusText { get; }
++
 +    /// <summary>Gets the command run when the card is activated.</summary>
 +    public ICommand Command { get; }
 +
 +    /// <summary>Gets the subtitle line: year and, when known, availability.</summary>
-+    public string Subtitle => Status switch
++    public string Subtitle
 +    {
-+        SeerrMediaStatus.Available => Year is { } y ? $"{y} · Available" : "Available",
-+        SeerrMediaStatus.PartiallyAvailable => Year is { } y ? $"{y} · Partly available" : "Partly available",
-+        SeerrMediaStatus.Processing => Year is { } y ? $"{y} · Downloading" : "Downloading",
-+        SeerrMediaStatus.Pending => Year is { } y ? $"{y} · Requested" : "Requested",
-+        _ => Year?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty
-+    };
++        get
++        {
++            // Seerr reports both "pending approval" and "approved, not yet in the library" as requested;
++            // calling either of them "downloading" is wrong.
++            var status = StatusText ?? Status switch
++            {
++                SeerrMediaStatus.Available => "Available",
++                SeerrMediaStatus.PartiallyAvailable => "Partly available",
++                SeerrMediaStatus.Processing => "Requested",
++                SeerrMediaStatus.Pending => "Requested",
++                _ => null
++            };
++
++            var year = Year?.ToString(System.Globalization.CultureInfo.CurrentCulture);
++            return (year, status) switch
++            {
++                ({ } y, { } t) => $"{y} · {t}",
++                ({ } y, null) => y,
++                (null, { } t) => t,
++                _ => string.Empty
++            };
++        }
++    }
 +
 +    /// <summary>
 +    /// Gets a value indicating whether the title can still be requested: it must not already be in the
@@ -1930,8 +2029,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrModels.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs	2026-12-06 21:32:25.548489174 +1100
-@@ -0,0 +1,90 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs	2026-12-06 22:22:23.925031244 +1100
+@@ -0,0 +1,94 @@
 +namespace Jellyfin.Mvvm.Models;
 +
 +/// <summary>
@@ -2014,14 +2113,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /
 +/// <param name="Year">The release year.</param>
 +/// <param name="PosterUrl">A ready to use poster url.</param>
 +/// <param name="Status">The availability of the requested media.</param>
++/// <param name="Status">The parsed availability.</param>
 +/// <param name="Type">"movie" or "tv".</param>
++/// <param name="StatusText">The status exactly as Seerr reports it, for display.</param>
 +public sealed record SeerrRequestItem(
 +    int Id,
 +    string Title,
 +    int? Year,
 +    string? PosterUrl,
 +    SeerrMediaStatus Status,
-+    string Type);
++    string Type,
++    string? StatusText,
++    int TmdbId);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	2026-12-06 22:03:48.383561795 +1100
@@ -2264,8 +2367,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
 --- ./src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 22:03:21.737865419 +1100
-@@ -0,0 +1,343 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 22:22:23.925110473 +1100
+@@ -0,0 +1,347 @@
 +using System.Globalization;
 +using System.Text;
 +using System.Net.Http.Headers;
@@ -2434,13 +2537,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +        var items = new List<SeerrRequestItem>();
 +        foreach (var request in requests.EnumerateArray())
 +        {
++            var statusText = ReadString(request, "mediaStatus");
 +            items.Add(new SeerrRequestItem(
 +                ReadInt(request, "id"),
 +                ReadString(request, "title") ?? string.Empty,
 +                ReadInt(request, "year") is var year and > 0 ? year : null,
 +                ReadString(request, "posterUrl"),
-+                ParseStatus(ReadString(request, "mediaStatus")),
-+                ReadString(request, "type") ?? string.Empty));
++                ParseStatus(statusText),
++                ReadString(request, "type") ?? string.Empty,
++                statusText,
++                request.TryGetProperty("media", out var media) && media.ValueKind == JsonValueKind.Object ? ReadInt(media, "tmdbId") : 0));
 +        }
 +
 +        return items;
@@ -2587,6 +2693,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +            "Pending" => SeerrMediaStatus.Pending,
 +            "Processing" => SeerrMediaStatus.Processing,
 +            "Partially Available" or "PartiallyAvailable" => SeerrMediaStatus.PartiallyAvailable,
++            "Approved" or "Processing" => SeerrMediaStatus.Processing,
 +            "Available" => SeerrMediaStatus.Available,
 +            _ => SeerrMediaStatus.Unknown
 +        };
@@ -2611,8 +2718,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 22:11:25.338257025 +1100
-@@ -381,9 +381,39 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 22:22:23.934275372 +1100
+@@ -381,9 +381,42 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
    </data>
@@ -2630,6 +2737,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
 +  </data>
 +  <data name="Cancel" xml:space="preserve">
 +    <value>Cancel</value>
++  </data>
++  <data name="Seerr_YourRequests" xml:space="preserve">
++    <value>Your requests</value>
 +  </data>
 +  <data name="Seerr_Trending" xml:space="preserve">
 +    <value>Trending on Seerr</value>
@@ -2654,8 +2764,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
    </data>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-06 22:09:14.849618734 +1100
-@@ -0,0 +1,91 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-06 22:22:23.925286161 +1100
+@@ -0,0 +1,103 @@
 +using System.Collections.ObjectModel;
 +using Jellyfin.Mvvm.Models;
 +using Jellyfin.Mvvm.Services;
@@ -2728,6 +2838,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverView
 +                (Strings.Strings.Seerr_Tv, () => _seerrService.GetDiscoverAsync("tv", 1, CancellationToken.None).AsTask()),
 +            };
 +
++            var requests = await _seerrService.GetRequestsAsync(CancellationToken.None).ConfigureAwait(true);
++            if (requests.Count > 0)
++            {
++                Rows.Add(new SeerrRowModel(
++                    Strings.Strings.Seerr_YourRequests,
++                    requests.Select(request => new SeerrCardModel(
++                        new SeerrMediaItem(request.TmdbId, request.Type, request.Title, request.Year, null, 0, request.Status),
++                        Requests.OpenCommand,
++                        request.StatusText,
++                        request.PosterUrl)).ToList()));
++            }
++
 +            foreach (var group in groups)
 +            {
 +                var items = await group.Load().ConfigureAwait(true);
@@ -2793,7 +2915,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
          if (CurrentPage is not SearchViewModel)
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 22:03:25.280163487 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 22:30:18.651814477 +1100
 @@ -1,5 +1,7 @@
  using System.ComponentModel;
  using System.Globalization;
@@ -2810,11 +2932,40 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private readonly Timer _overlayTimer;
      private Timer? _nextUpTimer;
      private DateTime _lastActivity = DateTime.UtcNow;
-@@ -31,6 +34,33 @@
+@@ -31,6 +34,62 @@
      private bool _isOverlayVisible = true;
  
      [ObservableProperty]
 +    private IReadOnlyList<ChapterModel> _chapters = [];
++
++    [ObservableProperty]
++    private string? _chapterHint;
++
++    /// <summary>
++    /// Gets the chapter currently being played.
++    /// </summary>
++    [ObservableProperty]
++    private string? _currentChapterName;
++
++    /// <summary>
++    /// Gets the label shown in the player: the hovered chapter while hovering, otherwise the one playing.
++    /// </summary>
++    public string? ChapterLabel => CurrentChapterName;
++
++    /// <summary>
++    /// Gets a value indicating whether a chapter label is shown.
++    /// </summary>
++    public bool HasChapterLabel => !string.IsNullOrEmpty(ChapterLabel);
++
++    partial void OnChapterHintChanged(string? value) => NotifyChapterLabel();
++
++    partial void OnCurrentChapterNameChanged(string? value) => NotifyChapterLabel();
++
++    private void NotifyChapterLabel()
++    {
++        OnPropertyChanged(nameof(ChapterLabel));
++        OnPropertyChanged(nameof(HasChapterLabel));
++    }
 +
 +    [ObservableProperty]
 +    private Guid _currentItemId;
@@ -2844,7 +2995,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -142,13 +172,15 @@
+@@ -142,13 +201,15 @@
          PlaybackManager playbackManager,
          IPreferencesService preferencesService,
          IImageUrlService imageUrlService,
@@ -2861,7 +3012,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          _zoomMode = preferencesService.Playback.ZoomMode;
  
          Manager.PropertyChanged += OnManagerPropertyChanged;
-@@ -285,6 +317,15 @@
+@@ -285,6 +346,15 @@
      }
  
      /// <summary>
@@ -2877,7 +3028,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      /// Seek while the controls are hidden, showing only a small progress indicator.
      /// </summary>
      /// <param name="forward">Whether to seek forward.</param>
-@@ -310,7 +351,7 @@
+@@ -310,7 +380,7 @@
      public void BeginSeek()
      {
          _isSeeking = true;
@@ -2886,7 +3037,36 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -397,11 +438,9 @@
+@@ -373,6 +443,28 @@
+     {
+         PositionText = Formatting.FormatDuration(TimeSpan.FromSeconds(value));
+         UpdateEndsAt();
++        UpdateCurrentChapter(value);
++    }
++
++    private void UpdateCurrentChapter(double position)
++    {
++        if (Chapters.Count == 0)
++        {
++            CurrentChapterName = null;
++            return;
++        }
++
++        var current = 0;
++        for (var i = 0; i < Chapters.Count; i++)
++        {
++            if (Chapters[i].StartSeconds <= position)
++            {
++                current = i;
++            }
++        }
++
++        var chapter = Chapters[current];
++        CurrentChapterName = chapter.Name is { Length: > 0 } name ? name : $"Chapter {current + 1}";
+     }
+ 
+     partial void OnDurationSecondsChanged(double value)
+@@ -397,11 +489,9 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -2900,7 +3080,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.Position):
                  if (!_isSeeking)
-@@ -464,9 +503,96 @@
+@@ -464,9 +554,97 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -2923,6 +3103,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +            LoadChapters(source);
 +            LoadTrickplay(source);
++            UpdateCurrentChapter(PositionSeconds);
 +        }
 +        catch (HttpRequestException)
 +        {
@@ -2939,8 +3120,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
-     }
- 
++    }
++
 +    private void LoadTrickplay(BaseItemDto item)
 +    {
 +        HasTrickplay = false;
@@ -2990,15 +3171,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            default:
 +                return 0;
 +        }
-+    }
-+
+     }
+ 
 +    private static int ReadInt(JsonElement element, string name)
 +        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
 +
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -671,35 +797,97 @@
+@@ -671,35 +849,97 @@
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -3101,7 +3282,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          await Manager.PreviousAsync().ConfigureAwait(true);
      }
  
-@@ -730,7 +918,7 @@
+@@ -730,7 +970,7 @@
      [RelayCommand]
      private void ShowMenu(PlayerMenu menu)
      {
@@ -3110,7 +3291,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +935,7 @@
+@@ -747,7 +987,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -3119,7 +3300,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +958,7 @@
+@@ -770,7 +1010,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
@@ -3221,8 +3402,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewMo
          }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 22:03:48.383648404 +1100
-@@ -0,0 +1,126 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 22:22:23.925366360 +1100
+@@ -0,0 +1,130 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
 +using CommunityToolkit.Mvvm.Input;
 +using Jellyfin.Mvvm.Models;
@@ -3241,9 +3422,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequest
 +    /// Initializes a new instance of the <see cref="SeerrRequestCoordinator"/> class.
 +    /// </summary>
 +    /// <param name="seerrService">The Seerr service.</param>
-+    public SeerrRequestCoordinator(ISeerrService seerrService)
++    /// <param name="navigationService">The navigation service, used to close the sheet when leaving a page.</param>
++    public SeerrRequestCoordinator(ISeerrService seerrService, INavigationService navigationService)
 +    {
 +        _seerrService = seerrService;
++
++        // The sheet lives on the page that opened it; leaving the page must not leave it half open.
++        navigationService.Navigated += (_, _) => Close();
 +    }
 +
 +    /// <summary>Gets or sets the sheet being shown.</summary>
