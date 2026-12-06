@@ -251,8 +251,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/St
  
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-02 04:18:53.447033784 +1100
-@@ -195,6 +195,13 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-07 09:17:51.153354046 +1100
+@@ -82,8 +82,9 @@
+     <SolidColorBrush x:Key="ToastBrush"
+                      Opacity="0.94"
+                      Color="{StaticResource ColorBlueGray850}" />
++    <!--  Sits over the backdrop image: enough to keep text readable, not so much that the art disappears  -->
+     <SolidColorBrush x:Key="BackdropFilterBrush"
+-                     Opacity="0.8"
++                     Opacity="0.55"
+                      Color="{StaticResource ColorBlueGray950}" />
+     <SolidColorBrush x:Key="ProgressTrackBrush"
+                      Opacity="0.4"
+@@ -195,6 +196,13 @@
      <Thickness x:Key="PageMargin">
          48,0,48,0
      </Thickness>
@@ -334,6 +345,51 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionEx
          services.AddSingleton<CardFactory>();
          services.AddSingleton<PlaybackManager>();
          services.AddSingleton<IServerEventService, ServerEventService>();
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs
+--- ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-12-07 09:17:02.180966184 +1100
+@@ -27,6 +27,12 @@
+     /// <param name="topLevel">The top level showing the app.</param>
+     /// <param name="fullScreen">Whether to show the app full screen.</param>
+     void SetFullScreen(TopLevel topLevel, bool fullScreen);
++
++    /// <summary>
++    /// Leaves full screen using whatever window the platform last used, for when the view is already
++    /// detached and there is no top level to pass in.
++    /// </summary>
++    void Exit();
+ }
+ 
+ /// <summary>
+@@ -34,6 +40,8 @@
+ /// </summary>
+ public class WindowFullScreenService : IFullScreenService
+ {
++    private TopLevel? _last;
++
+     /// <inheritdoc />
+     public bool IsSupported(TopLevel topLevel) => topLevel is MainWindow;
+ 
+@@ -43,9 +51,19 @@
+     /// <inheritdoc />
+     public void SetFullScreen(TopLevel topLevel, bool fullScreen)
+     {
++        _last = topLevel;
+         if (topLevel is MainWindow window && IsFullScreen(window) != fullScreen)
+         {
+             window.ToggleFullScreen();
+         }
++    }
++
++    /// <inheritdoc />
++    public void Exit()
++    {
++        if (_last is MainWindow { WindowState: WindowState.FullScreen } window)
++        {
++            window.ToggleFullScreen();
++        }
+     }
+ }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ViewLocator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs
 --- ./src/Jellyfin.Avalonia/ViewLocator.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs	2026-12-06 22:09:14.849895320 +1100
@@ -932,7 +988,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  Classes="accent"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-06 23:10:13.564540995 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-07 09:17:02.195497691 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -995,27 +1051,36 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  
          try
          {
-@@ -121,6 +130,19 @@
-         base.OnDetachedFromVisualTree(e);
-     }
+@@ -112,13 +121,24 @@
+         _sleepInhibition = null;
+         RestoreShellBackground();
  
+-        // The visual parent is already cleared here, so find the top level from the detached tree's root.
+-        if (TopLevel.GetTopLevel(e.RootVisual) is { } topLevel)
++        // The visual parent is already cleared here, so the platform has to be told to leave full screen
++        // without a top level; otherwise the phone keeps the video's landscape and hidden bars.
++        _fullScreenService.Exit();
++
++        base.OnDetachedFromVisualTree(e);
++    }
++
 +    private void OnSeekSliderMoved(object? sender, PointerEventArgs e)
 +    {
 +        if (_viewModel is null || SeekSlider.Bounds.Width <= 0)
-+        {
+         {
+-            _fullScreenService.SetFullScreen(topLevel, false);
 +            return;
-+        }
-+
+         }
+ 
+-        base.OnDetachedFromVisualTree(e);
 +        // The thumb adds padding at both ends; map the pointer to the playable span.
 +        var width = SeekSlider.Bounds.Width;
 +        var x = e.GetPosition(SeekSlider).X;
 +        _viewModel.HoverChapter(x / width);
-+    }
-+
+     }
+ 
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-     {
-         if (e.PropertyName == nameof(PlaybackManager.Player))
-@@ -164,6 +186,12 @@
+@@ -164,6 +184,12 @@
              UpdateCursor();
          }
  
@@ -1028,7 +1093,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,6 +199,7 @@
+@@ -171,6 +197,7 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -1036,7 +1101,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  break;
              case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
                  Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-@@ -219,6 +248,26 @@
+@@ -219,6 +246,27 @@
      /// <summary>
      /// Platforms that render video behind the canvas need a transparent page and shell.
      /// </summary>
@@ -1050,12 +1115,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            || _viewModel is not { IsVideo: true }
 +            || !this.IsAttachedToVisualTree()
 +            || TopLevel.GetTopLevel(this) is not { } topLevel
-+            || !_fullScreenService.IsSupported(topLevel)
-+            || _fullScreenService.IsFullScreen(topLevel))
++            || !_fullScreenService.IsSupported(topLevel))
 +        {
 +            return;
 +        }
 +
++        // Applied every time rather than only on the transition: after the window's insets are rebuilt the
++        // flag can claim full screen while the status bar is visible again.
 +        _fullScreenService.SetFullScreen(topLevel, true);
 +        UpdateFullScreenButton();
 +    }
@@ -1063,7 +1129,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -271,6 +320,19 @@
+@@ -271,6 +319,19 @@
          }
      }
  
@@ -1083,7 +1149,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void OnInputTapped(object? sender, TappedEventArgs e)
      {
          if (_viewModel is null)
-@@ -279,6 +341,12 @@
+@@ -279,6 +340,12 @@
          }
  
          _pausedBeforeClick = null;
@@ -1096,7 +1162,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (_viewModel.IsMenuOpen)
          {
              _viewModel.CloseMenuCommand.Execute(null);
-@@ -314,7 +382,30 @@
+@@ -314,7 +381,30 @@
          }
  
          _pausedBeforeClick = null;
@@ -1128,7 +1194,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      }
  
      private void ToggleFullScreen()
-@@ -344,6 +435,12 @@
+@@ -344,6 +434,12 @@
              return;
          }
  
@@ -1141,7 +1207,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -418,7 +515,5 @@
+@@ -418,7 +514,5 @@
  
              e.Handled = true;
          }
@@ -1502,8 +1568,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.
              </Grid>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-06 23:02:23.971974681 +1100
-@@ -0,0 +1,161 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-07 09:17:02.188345691 +1100
+@@ -0,0 +1,171 @@
 +using Android.App;
 +using Android.OS;
 +using Android.Views;
@@ -1549,6 +1615,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +
 +    /// <inheritdoc />
 +    public bool IsFullScreen(TopLevel topLevel) => _isFullScreen;
++
++    /// <inheritdoc />
++    public void Exit()
++    {
++        _isFullScreen = false;
++        if (MainActivity.Current is { } activity)
++        {
++            activity.RunOnUiThread(() => Apply(activity, false));
++        }
++    }
 +
 +    /// <inheritdoc />
 +    public void SetFullScreen(TopLevel topLevel, bool fullScreen)
@@ -1744,6 +1820,20 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:icon="@mipmap/ic_launcher"
                 android:roundIcon="@mipmap/ic_launcher_round"
                 android:banner="@mipmap/banner"
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs
+--- ./src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs	2026-12-07 09:17:02.202555432 +1100
+@@ -17,5 +17,10 @@
+     public bool IsFullScreen(TopLevel topLevel) => BrowserInterop.IsFullscreen();
+ 
+     /// <inheritdoc />
++    public void Exit()
++    {
++    }
++
++    /// <inheritdoc />
+     public void SetFullScreen(TopLevel topLevel, bool fullScreen) => BrowserInterop.SetFullscreen(fullScreen);
+ }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
 --- ./src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs	2026-12-06 21:36:35.613286890 +1100
