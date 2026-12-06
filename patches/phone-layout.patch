@@ -499,7 +499,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionEx
          services.AddSingleton<IServerEventService, ServerEventService>();
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
 --- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 21:52:24.522792815 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 22:03:48.383733633 +1100
 @@ -1,10 +1,32 @@
  <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
                     xmlns="https://github.com/avaloniaui"
@@ -551,7 +551,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axam
          </ScrollViewer>
  
          <ProgressBar Grid.Row="1"
-@@ -26,6 +53,58 @@
+@@ -26,6 +53,59 @@
                       IsIndeterminate="True"
                       IsVisible="{Binding Loading}" />
  
@@ -601,7 +601,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axam
 +                                Content="{x:Static strings:Strings.Cancel}" />
 +                        <Button Classes="accent"
 +                                Command="{Binding Requests.ConfirmCommand}"
-+                                Content="{x:Static strings:Strings.Seerr_Request}" />
++                                Content="{x:Static strings:Strings.Seerr_Request}"
++                                IsVisible="{Binding Requests.Sheet.ShowRequestButton}" />
 +                    </StackPanel>
 +                </StackPanel>
 +            </Border>
@@ -1186,7 +1187,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
 --- ./src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-06 21:52:51.366171929 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-06 22:03:48.383901150 +1100
 @@ -3,6 +3,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
@@ -1195,7 +1196,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.ax
                     xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
                     xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
                     x:DataType="vm:SearchViewModel">
-@@ -23,11 +24,79 @@
+@@ -23,11 +24,80 @@
  
          <ScrollViewer Grid.Row="1"
                        HorizontalScrollBarVisibility="Disabled">
@@ -1269,7 +1270,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.ax
 +                                Content="{x:Static strings:Strings.Cancel}" />
 +                        <Button Classes="accent"
 +                                Command="{Binding Requests.ConfirmCommand}"
-+                                Content="{x:Static strings:Strings.Seerr_Request}" />
++                                Content="{x:Static strings:Strings.Seerr_Request}"
++                                IsVisible="{Binding Requests.Sheet.ShowRequestButton}" />
 +                    </StackPanel>
 +                </StackPanel>
 +            </Border>
@@ -1773,8 +1775,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs 
 +public sealed record ChapterModel(double StartSeconds, string? Name);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 21:46:58.098631071 +1100
-@@ -0,0 +1,66 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 22:03:43.587436202 +1100
+@@ -0,0 +1,69 @@
 +using System.Windows.Input;
 +using CommunityToolkit.Mvvm.ComponentModel;
 +
@@ -1832,8 +1834,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.c
 +        _ => Year?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty
 +    };
 +
-+    /// <summary>Gets a value indicating whether the title can still be requested.</summary>
-+    public bool CanRequest => Status is SeerrMediaStatus.Unknown or SeerrMediaStatus.Pending;
++    /// <summary>
++    /// Gets a value indicating whether the title can still be requested: it must not already be in the
++    /// library, downloading, or requested.
++    /// </summary>
++    public bool CanRequest => Status is SeerrMediaStatus.Unknown or SeerrMediaStatus.PartiallyAvailable;
 +
 +    /// <summary>Builds a TMDB poster url for a poster path.</summary>
 +    /// <param name="path">The TMDB poster path.</param>
@@ -1937,8 +1942,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /
 +    string Type);
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	2026-12-06 21:47:04.754583182 +1100
-@@ -0,0 +1,74 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	2026-12-06 22:03:48.383561795 +1100
+@@ -0,0 +1,82 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
 +
 +namespace Jellyfin.Mvvm.Models;
@@ -2012,6 +2017,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestShee
 +
 +    /// <summary>Gets a value indicating whether the sheet is for a show with seasons.</summary>
 +    public bool HasSeasons => Seasons.Count > 0;
++
++    /// <summary>Gets a value indicating whether the title can actually be requested.</summary>
++    [ObservableProperty]
++    [NotifyPropertyChangedFor(nameof(ShowRequestButton))]
++    private bool _canRequest = true;
++
++    /// <summary>Gets a value indicating whether the sheet should show the request button.</summary>
++    public bool ShowRequestButton => CanRequest;
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	1970-01-01 10:00:00.000000000 +1000
@@ -2154,12 +2167,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
 --- ./src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 21:32:42.185455287 +1100
-@@ -0,0 +1,325 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 22:03:21.737865419 +1100
+@@ -0,0 +1,343 @@
 +using System.Globalization;
++using System.Text;
 +using System.Net.Http.Headers;
-+using System.Net.Http.Json;
 +using System.Text.Json;
++using System.Text.Json.Nodes;
 +using Jellyfin.Mvvm.Models;
 +
 +namespace Jellyfin.Mvvm.Services;
@@ -2280,15 +2294,32 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +
 +    /// <inheritdoc />
 +    public ValueTask<bool> RequestMovieAsync(int tmdbId, CancellationToken cancellationToken)
-+        => RequestAsync(new Dictionary<string, object> { ["mediaType"] = "movie", ["mediaId"] = tmdbId }, cancellationToken);
++        => RequestAsync(
++            new JsonObject
++            {
++                ["mediaType"] = "movie",
++                ["mediaId"] = tmdbId
++            },
++            cancellationToken);
 +
 +    /// <inheritdoc />
 +    public ValueTask<bool> RequestShowAsync(int tmdbId, IReadOnlyList<int>? seasons, CancellationToken cancellationToken)
 +    {
-+        var body = new Dictionary<string, object> { ["mediaType"] = "tv", ["mediaId"] = tmdbId };
++        var body = new JsonObject
++        {
++            ["mediaType"] = "tv",
++            ["mediaId"] = tmdbId
++        };
++
 +        if (seasons is { Count: > 0 })
 +        {
-+            body["seasons"] = seasons;
++            var array = new JsonArray();
++            foreach (var season in seasons)
++            {
++                array.Add(season);
++            }
++
++            body["seasons"] = array;
 +        }
 +
 +        return RequestAsync(body, cancellationToken);
@@ -2318,7 +2349,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +        return items;
 +    }
 +
-+    private async ValueTask<bool> RequestAsync(Dictionary<string, object> body, CancellationToken cancellationToken)
++    private async ValueTask<bool> RequestAsync(JsonObject body, CancellationToken cancellationToken)
 +    {
 +        var baseUrl = BaseUrl;
 +        if (string.IsNullOrEmpty(baseUrl))
@@ -2329,7 +2360,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +        try
 +        {
 +            using var request = CreateRequest(HttpMethod.Post, baseUrl + Prefix + "/jellyseerr/request");
-+            request.Content = JsonContent.Create(body);
++            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
 +            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 +            return response.IsSuccessStatusCode;
 +        }
@@ -2483,7 +2514,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 21:52:42.304105959 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 22:03:43.587309124 +1100
 @@ -381,9 +381,33 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
@@ -2498,7 +2529,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
 +    <value>Cancel</value>
 +  </data>
 +  <data name="Seerr_Trending" xml:space="preserve">
-+    <value>Trending</value>
++    <value>Trending on Seerr</value>
 +  </data>
 +  <data name="Seerr_Movies" xml:space="preserve">
 +    <value>Movies on Seerr</value>
@@ -2627,15 +2658,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewMode
              var row = Rows.Where(r => r.HasItems).FirstOrDefault(r => !string.Equals(r.Name, Strings.Strings.Home_MyMedia, StringComparison.Ordinal))
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 21:36:49.010049361 +1100
-@@ -1,5 +1,6 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 22:03:25.280163487 +1100
+@@ -1,5 +1,7 @@
  using System.ComponentModel;
  using System.Globalization;
 +using System.Text.Json;
++using System.Text.Json.Nodes;
  using CommunityToolkit.Mvvm.ComponentModel;
  using CommunityToolkit.Mvvm.Input;
  using Jellyfin.Mvvm.Models;
-@@ -22,6 +23,7 @@
+@@ -22,6 +24,7 @@
      private readonly IPreferencesService _preferencesService;
      private readonly IImageUrlService _imageUrlService;
      private readonly IBackdropService _backdropService;
@@ -2643,7 +2675,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private readonly Timer _overlayTimer;
      private Timer? _nextUpTimer;
      private DateTime _lastActivity = DateTime.UtcNow;
-@@ -31,6 +33,33 @@
+@@ -31,6 +34,33 @@
      private bool _isOverlayVisible = true;
  
      [ObservableProperty]
@@ -2677,7 +2709,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -142,13 +171,15 @@
+@@ -142,13 +172,15 @@
          PlaybackManager playbackManager,
          IPreferencesService preferencesService,
          IImageUrlService imageUrlService,
@@ -2694,7 +2726,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          _zoomMode = preferencesService.Playback.ZoomMode;
  
          Manager.PropertyChanged += OnManagerPropertyChanged;
-@@ -285,6 +316,15 @@
+@@ -285,6 +317,15 @@
      }
  
      /// <summary>
@@ -2710,7 +2742,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      /// Seek while the controls are hidden, showing only a small progress indicator.
      /// </summary>
      /// <param name="forward">Whether to seek forward.</param>
-@@ -310,7 +350,7 @@
+@@ -310,7 +351,7 @@
      public void BeginSeek()
      {
          _isSeeking = true;
@@ -2719,7 +2751,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -397,11 +437,9 @@
+@@ -397,11 +438,9 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -2733,7 +2765,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.Position):
                  if (!_isSeeking)
-@@ -464,9 +502,84 @@
+@@ -464,9 +503,96 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -2772,8 +2804,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
-+    }
-+
+     }
+ 
 +    private void LoadTrickplay(BaseItemDto item)
 +    {
 +        HasTrickplay = false;
@@ -2794,32 +2826,44 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            return;
 +        }
 +
-+        try
++        TrickplayWidth = entry.Width;
++        TrickplayFrameWidth = ReadTrickplayValue(entry.Value, "Width");
++        TrickplayFrameHeight = ReadTrickplayValue(entry.Value, "Height");
++        TrickplayTileWidth = ReadTrickplayValue(entry.Value, "TileWidth") is var tileWidth and > 0 ? tileWidth : 10;
++        TrickplayTileHeight = ReadTrickplayValue(entry.Value, "TileHeight") is var tileHeight and > 0 ? tileHeight : 10;
++        var interval = ReadTrickplayValue(entry.Value, "Interval");
++        TrickplayIntervalSeconds = interval > 0 ? interval / 1000d : 10;
++        HasTrickplay = TrickplayFrameWidth > 0 && TrickplayFrameHeight > 0;
++    }
++
++    // The sdk leaves the trickplay map values untyped: a JsonElement, or a dictionary after a round trip.
++    private static int ReadTrickplayValue(object? value, string name)
++    {
++        switch (value)
 +        {
-+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(entry.Value));
-+            var root = document.RootElement;
-+            TrickplayWidth = entry.Width;
-+            TrickplayFrameWidth = ReadInt(root, "Width");
-+            TrickplayFrameHeight = ReadInt(root, "Height");
-+            TrickplayTileWidth = ReadInt(root, "TileWidth") is var tw and > 0 ? tw : 10;
-+            TrickplayTileHeight = ReadInt(root, "TileHeight") is var th and > 0 ? th : 10;
-+            var interval = ReadInt(root, "Interval");
-+            TrickplayIntervalSeconds = interval > 0 ? interval / 1000d : 10;
-+            HasTrickplay = TrickplayFrameWidth > 0 && TrickplayFrameHeight > 0;
++            case JsonElement element:
++                return element.TryGetProperty(name, out var property) && property.TryGetInt32(out var result) ? result : 0;
++            case IDictionary<string, object> map:
++                return map.TryGetValue(name, out var entry) && entry is not null
++                    && int.TryParse(Convert.ToString(entry, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
++                    ? parsed
++                    : 0;
++            case JsonObject node:
++                return node[name] is { } item && int.TryParse(item.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var nodeResult)
++                    ? nodeResult
++                    : 0;
++            default:
++                return 0;
 +        }
-+        catch (JsonException)
-+        {
-+            HasTrickplay = false;
-+        }
-     }
- 
++    }
++
 +    private static int ReadInt(JsonElement element, string name)
 +        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
 +
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -671,35 +784,97 @@
+@@ -671,35 +797,97 @@
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -2922,7 +2966,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          await Manager.PreviousAsync().ConfigureAwait(true);
      }
  
-@@ -730,7 +905,7 @@
+@@ -730,7 +918,7 @@
      [RelayCommand]
      private void ShowMenu(PlayerMenu menu)
      {
@@ -2931,7 +2975,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +922,7 @@
+@@ -747,7 +935,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -2940,7 +2984,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +945,7 @@
+@@ -770,7 +958,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
@@ -2951,7 +2995,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              ZoomMode.Fit => ZoomMode.AutoCrop,
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-06 21:52:51.365543232 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-06 22:03:43.587138976 +1100
 @@ -1,3 +1,4 @@
 +using System.Collections.ObjectModel;
  using System.Globalization;
@@ -3012,7 +3056,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewMo
              EmptyMessage = null;
              IsSearching = false;
              return;
-@@ -132,7 +156,18 @@
+@@ -104,7 +128,6 @@
+                 (Strings.Strings.Search_Movies, BaseItemKind.Movie, CardShape.Poster),
+                 (Strings.Strings.Search_Series, BaseItemKind.Series, CardShape.Poster),
+                 (Strings.Strings.Search_Episodes, BaseItemKind.Episode, CardShape.Thumb),
+-                (Strings.Strings.Search_People, null, CardShape.Poster),
+                 (Strings.Strings.Search_Albums, BaseItemKind.MusicAlbum, CardShape.Square),
+                 (Strings.Strings.Search_Songs, BaseItemKind.Audio, CardShape.Square),
+                 (Strings.Strings.Search_Collections, BaseItemKind.BoxSet, CardShape.Poster),
+@@ -132,7 +155,18 @@
              cancellationToken.ThrowIfCancellationRequested();
  
              Rows.ReplaceRange(rows.Where(r => r.HasItems));
@@ -3034,8 +3086,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewMo
          }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 21:52:16.369093363 +1100
-@@ -0,0 +1,111 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 22:03:48.383648404 +1100
+@@ -0,0 +1,126 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
 +using CommunityToolkit.Mvvm.Input;
 +using Jellyfin.Mvvm.Models;
@@ -3084,7 +3136,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequest
 +            Title = card.Title,
 +            Meta = card.Subtitle,
 +            PosterUrl = card.PosterUrl,
-+            Card = card
++            Card = card,
++            CanRequest = card.CanRequest,
++            Status = card.Status switch
++            {
++                SeerrMediaStatus.Available => "Already in your library",
++                SeerrMediaStatus.Pending => "Already requested",
++                SeerrMediaStatus.Processing => "Downloading",
++                _ => null
++            }
 +        };
 +        Sheet = sheet;
 +        IsVisible = true;
@@ -3104,6 +3164,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequest
 +        if (detail.Seasons.Count > 0)
 +        {
 +            sheet.Meta = "Show · " + detail.Seasons.Count + " seasons";
++        }
++
++        // A show with nothing left to request should not offer the button either.
++        if (detail.Seasons.Count > 0 && detail.Seasons.All(season => season.Status == SeerrMediaStatus.Available))
++        {
++            sheet.CanRequest = false;
++            sheet.Status = "All seasons are in your library";
 +        }
 +    }
 +
