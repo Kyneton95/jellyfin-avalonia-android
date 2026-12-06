@@ -446,17 +446,170 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      <Thickness x:Key="RowPadding">
          48,8,48,16
      </Thickness>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
+--- ./src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-06 21:52:06.065351746 +1100
+@@ -96,6 +96,35 @@
+         </Button>
+     </DataTemplate>
+ 
++    <!--  A Seerr (TMDB) poster card, shared by Home rows and search results  -->
++        <DataTemplate x:Key="SeerrCardTemplate" x:DataType="models:SeerrCardModel">
++            <Button Width="150"
++                    Classes="card"
++                    Command="{Binding Command}"
++                    CommandParameter="{Binding}">
++                <StackPanel>
++                    <Border Height="225"
++                            Classes="card-frame">
++                        <Panel>
++                            <TextBlock Margin="8"
++                                       HorizontalAlignment="Center"
++                                       VerticalAlignment="Center"
++                                       Classes="caption"
++                                       Text="{Binding Title}"
++                                       TextAlignment="Center"
++                                       TextWrapping="Wrap" />
++                            <Image asyncImageLoader:ImageLoader.Source="{Binding PosterUrl}"
++                                   Stretch="UniformToFill" />
++                        </Panel>
++                    </Border>
++                    <TextBlock Classes="card-title"
++                               Text="{Binding Title}" />
++                    <TextBlock Classes="card-subtitle"
++                               Text="{Binding Subtitle}" />
++                </StackPanel>
++            </Button>
++        </DataTemplate>
++
+     <!--  A horizontally scrolling row of cards  -->
+     <DataTemplate x:Key="CardRowTemplate"
+                   x:DataType="models:HomeRowModel">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
 --- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-06 21:32:52.559573549 +1100
-@@ -49,6 +49,7 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-06 21:52:24.522586679 +1100
+@@ -49,6 +49,8 @@
          services.AddSingleton<IImageUrlService, ImageUrlService>();
          services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
          services.AddSingleton<IBackdropService, BackdropService>();
 +        services.AddSingleton<ISeerrService, SeerrService>();
++        services.AddSingleton<SeerrRequestCoordinator>();
          services.AddSingleton<CardFactory>();
          services.AddSingleton<PlaybackManager>();
          services.AddSingleton<IServerEventService, ServerEventService>();
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
+--- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 21:52:24.522792815 +1100
+@@ -1,10 +1,32 @@
+ <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
+                    xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++                   xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
+                    xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
++                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
+                    xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
+                    xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
+                    x:DataType="vm:HomeViewModel">
++    <controls:PageView.Resources>
++        <DataTemplate x:Key="SeerrRowTemplate" x:DataType="models:SeerrRowModel">
++            <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasItems}">
++                <TextBlock Margin="{DynamicResource PageMargin}"
++                           Classes="h3"
++                           Text="{Binding Name}" />
++                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
++                    <ItemsRepeater Margin="{DynamicResource RowPadding}"
++                                   ClipToBounds="False"
++                                   ItemTemplate="{StaticResource SeerrCardTemplate}"
++                                   ItemsSource="{Binding Items}">
++                        <ItemsRepeater.Layout>
++                            <StackLayout Orientation="Horizontal" Spacing="16" />
++                        </ItemsRepeater.Layout>
++                    </ItemsRepeater>
++                </ScrollViewer>
++            </StackPanel>
++        </DataTemplate>
++    </controls:PageView.Resources>
++
+     <Grid RowDefinitions="Auto,*">
+         <ContentControl Name="Header"
+                         Grid.Row="0"
+@@ -15,9 +37,14 @@
+ 
+         <ScrollViewer Grid.Row="1"
+                       HorizontalScrollBarVisibility="Disabled">
+-            <ItemsControl Margin="0,0,0,48"
+-                          ItemTemplate="{StaticResource CardRowTemplate}"
+-                          ItemsSource="{Binding Rows}" />
++            <StackPanel>
++                <ItemsControl ItemTemplate="{StaticResource CardRowTemplate}"
++                              ItemsSource="{Binding Rows}" />
++                <!--  Seerr rows (trending, movies, shows) below the library rows  -->
++                <ItemsControl Margin="0,0,0,48"
++                              ItemTemplate="{StaticResource SeerrRowTemplate}"
++                              ItemsSource="{Binding SeerrRows}" />
++            </StackPanel>
+         </ScrollViewer>
+ 
+         <ProgressBar Grid.Row="1"
+@@ -26,6 +53,58 @@
+                      IsIndeterminate="True"
+                      IsVisible="{Binding Loading}" />
+ 
++        <!--  Seerr request confirmation  -->
++        <Panel Grid.RowSpan="2"
++               Background="#B0000000"
++               IsVisible="{Binding Requests.IsVisible}">
++            <Border Margin="24"
++                    Padding="20"
++                    HorizontalAlignment="Center"
++                    VerticalAlignment="Center"
++                    MaxWidth="520"
++                    Background="{DynamicResource SurfaceBrush}"
++                    CornerRadius="{DynamicResource RadiusDefault}">
++                <StackPanel Spacing="12">
++                    <TextBlock Classes="h2"
++                               Text="{Binding Requests.Sheet.Title}"
++                               TextWrapping="Wrap" />
++                    <TextBlock Classes="caption" Text="{Binding Requests.Sheet.Meta}" />
++                    <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
++                        <StackPanel Spacing="8">
++                            <TextBlock Classes="body"
++                                       Foreground="{DynamicResource OnBackgroundDimBrush}"
++                                       MaxLines="8"
++                                       Text="{Binding Requests.Sheet.Overview}"
++                                       TextTrimming="CharacterEllipsis"
++                                       TextWrapping="Wrap" />
++                            <ItemsControl IsVisible="{Binding Requests.Sheet.HasSeasons}"
++                                          ItemsSource="{Binding Requests.Sheet.Seasons}">
++                                <ItemsControl.ItemTemplate>
++                                    <DataTemplate x:DataType="models:SeerrSeasonChoice">
++                                        <CheckBox Content="{Binding Label}"
++                                                  IsChecked="{Binding IsSelected}"
++                                                  IsEnabled="{Binding !IsAvailable}" />
++                                    </DataTemplate>
++                                </ItemsControl.ItemTemplate>
++                            </ItemsControl>
++                        </StackPanel>
++                    </ScrollViewer>
++                    <TextBlock Classes="caption"
++                               IsVisible="{Binding Requests.Sheet.Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
++                               Text="{Binding Requests.Sheet.Status}" />
++                    <StackPanel HorizontalAlignment="Right"
++                                Orientation="Horizontal"
++                                Spacing="8">
++                        <Button Command="{Binding Requests.CloseCommand}"
++                                Content="{x:Static strings:Strings.Cancel}" />
++                        <Button Classes="accent"
++                                Command="{Binding Requests.ConfirmCommand}"
++                                Content="{x:Static strings:Strings.Seerr_Request}" />
++                    </StackPanel>
++                </StackPanel>
++            </Border>
++        </Panel>
++
+         <StackPanel Grid.Row="1"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
@@ -1031,6 +1184,100 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -        vm.ReportActivity();
      }
  }
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
+--- ./src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-06 21:52:51.366171929 +1100
+@@ -3,6 +3,7 @@
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
+                    xmlns:icons="https://github.com/oneo-me/fluentui-icons-like"
++                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
+                    xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
+                    xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
+                    x:DataType="vm:SearchViewModel">
+@@ -23,11 +24,79 @@
+ 
+         <ScrollViewer Grid.Row="1"
+                       HorizontalScrollBarVisibility="Disabled">
+-            <ItemsControl Margin="0,0,0,48"
+-                          ItemTemplate="{StaticResource CardRowTemplate}"
+-                          ItemsSource="{Binding Rows}" />
++            <StackPanel>
++                <ItemsControl ItemTemplate="{StaticResource CardRowTemplate}"
++                              ItemsSource="{Binding Rows}" />
++
++                <!--  Seerr (TMDB) hits, in their own section  -->
++                <StackPanel Margin="0,8,0,48"
++                            IsVisible="{Binding HasSeerrResults}">
++                    <TextBlock Margin="{DynamicResource PageMargin}"
++                               Classes="h3"
++                               Text="{x:Static strings:Strings.Seerr_FromSeerr}" />
++                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
++                        <ItemsRepeater Margin="{DynamicResource RowPadding}"
++                                       ClipToBounds="False"
++                                       ItemTemplate="{StaticResource SeerrCardTemplate}"
++                                       ItemsSource="{Binding SeerrResults}">
++                            <ItemsRepeater.Layout>
++                                <StackLayout Orientation="Horizontal" Spacing="16" />
++                            </ItemsRepeater.Layout>
++                        </ItemsRepeater>
++                    </ScrollViewer>
++                </StackPanel>
++            </StackPanel>
+         </ScrollViewer>
+ 
++        <!--  Seerr request sheet  -->
++        <Panel Grid.RowSpan="2"
++               Background="#B0000000"
++               IsVisible="{Binding Requests.IsVisible}">
++            <Border Margin="24"
++                    Padding="20"
++                    HorizontalAlignment="Center"
++                    VerticalAlignment="Center"
++                    MaxWidth="520"
++                    Background="{DynamicResource SurfaceBrush}"
++                    CornerRadius="{DynamicResource RadiusDefault}">
++                <StackPanel Spacing="12">
++                    <TextBlock Classes="h2"
++                               Text="{Binding Requests.Sheet.Title}"
++                               TextWrapping="Wrap" />
++                    <TextBlock Classes="caption" Text="{Binding Requests.Sheet.Meta}" />
++                    <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled">
++                        <StackPanel Spacing="8">
++                            <TextBlock Classes="body"
++                                       Foreground="{DynamicResource OnBackgroundDimBrush}"
++                                       MaxLines="8"
++                                       Text="{Binding Requests.Sheet.Overview}"
++                                       TextTrimming="CharacterEllipsis"
++                                       TextWrapping="Wrap" />
++                            <ItemsControl IsVisible="{Binding Requests.Sheet.HasSeasons}"
++                                          ItemsSource="{Binding Requests.Sheet.Seasons}">
++                                <ItemsControl.ItemTemplate>
++                                    <DataTemplate x:DataType="models:SeerrSeasonChoice">
++                                        <CheckBox Content="{Binding Label}"
++                                                  IsChecked="{Binding IsSelected}"
++                                                  IsEnabled="{Binding !IsAvailable}" />
++                                    </DataTemplate>
++                                </ItemsControl.ItemTemplate>
++                            </ItemsControl>
++                        </StackPanel>
++                    </ScrollViewer>
++                    <StackPanel HorizontalAlignment="Right"
++                                Orientation="Horizontal"
++                                Spacing="8">
++                        <Button Command="{Binding Requests.CloseCommand}"
++                                Content="{x:Static strings:Strings.Cancel}" />
++                        <Button Classes="accent"
++                                Command="{Binding Requests.ConfirmCommand}"
++                                Content="{x:Static strings:Strings.Seerr_Request}" />
++                    </StackPanel>
++                </StackPanel>
++            </Border>
++        </Panel>
++
+         <ProgressBar Grid.Row="1"
+                      Width="240"
+                      VerticalAlignment="Top"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-12-02 04:18:53.446884955 +1100
@@ -1524,6 +1771,76 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs 
 +/// <param name="StartSeconds">The chapter start, in seconds.</param>
 +/// <param name="Name">The chapter name, when the server has one.</param>
 +public sealed record ChapterModel(double StartSeconds, string? Name);
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
+--- ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 21:46:58.098631071 +1100
+@@ -0,0 +1,66 @@
++using System.Windows.Input;
++using CommunityToolkit.Mvvm.ComponentModel;
++
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// A Seerr (TMDB) title shown as a card in Home rows and search results.
++/// </summary>
++public partial class SeerrCardModel : ObservableObject
++{
++    /// <summary>
++    /// Initializes a new instance of the <see cref="SeerrCardModel"/> class.
++    /// </summary>
++    /// <param name="item">The Seerr media item.</param>
++    /// <param name="command">The command run when the card is activated.</param>
++    public SeerrCardModel(SeerrMediaItem item, ICommand command)
++    {
++        TmdbId = item.Id;
++        MediaType = item.MediaType;
++        Title = item.Title;
++        Year = item.Year;
++        PosterUrl = BuildPosterUrl(item.PosterPath);
++        Status = item.Status;
++        Command = command;
++    }
++
++    /// <summary>Gets the TMDB id.</summary>
++    public int TmdbId { get; }
++
++    /// <summary>Gets the media type: "movie" or "tv".</summary>
++    public string MediaType { get; }
++
++    /// <summary>Gets the title.</summary>
++    public string Title { get; }
++
++    /// <summary>Gets the release year.</summary>
++    public int? Year { get; }
++
++    /// <summary>Gets the poster url.</summary>
++    public string? PosterUrl { get; }
++
++    /// <summary>Gets the availability status.</summary>
++    public SeerrMediaStatus Status { get; }
++
++    /// <summary>Gets the command run when the card is activated.</summary>
++    public ICommand Command { get; }
++
++    /// <summary>Gets the subtitle line: year and, when known, availability.</summary>
++    public string Subtitle => Status switch
++    {
++        SeerrMediaStatus.Available => Year is { } y ? $"{y} · Available" : "Available",
++        SeerrMediaStatus.PartiallyAvailable => Year is { } y ? $"{y} · Partly available" : "Partly available",
++        SeerrMediaStatus.Processing => Year is { } y ? $"{y} · Downloading" : "Downloading",
++        SeerrMediaStatus.Pending => Year is { } y ? $"{y} · Requested" : "Requested",
++        _ => Year?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty
++    };
++
++    /// <summary>Gets a value indicating whether the title can still be requested.</summary>
++    public bool CanRequest => Status is SeerrMediaStatus.Unknown or SeerrMediaStatus.Pending;
++
++    /// <summary>Builds a TMDB poster url for a poster path.</summary>
++    /// <param name="path">The TMDB poster path.</param>
++    /// <returns>The url, or null.</returns>
++    public static string? BuildPosterUrl(string? path)
++        => string.IsNullOrEmpty(path) ? null : "https://image.tmdb.org/t/p/w342" + path;
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs
 --- ./src/Jellyfin.Mvvm/Models/SeerrModels.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs	2026-12-06 21:32:25.548489174 +1100
@@ -1618,6 +1935,100 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /
 +    string? PosterUrl,
 +    SeerrMediaStatus Status,
 +    string Type);
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs
+--- ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	2026-12-06 21:47:04.754583182 +1100
+@@ -0,0 +1,74 @@
++using CommunityToolkit.Mvvm.ComponentModel;
++
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// One season in the request sheet, with its selection state.
++/// </summary>
++public partial class SeerrSeasonChoice : ObservableObject
++{
++    /// <summary>
++    /// Initializes a new instance of the <see cref="SeerrSeasonChoice"/> class.
++    /// </summary>
++    /// <param name="season">The season.</param>
++    public SeerrSeasonChoice(SeerrSeason season)
++    {
++        SeasonNumber = season.SeasonNumber;
++        Label = season.EpisodeCount > 0 ? $"{season.Name} ({season.EpisodeCount})" : season.Name;
++        IsAvailable = season.Status == SeerrMediaStatus.Available;
++        IsSelected = !IsAvailable && season.SeasonNumber > 0;
++    }
++
++    /// <summary>Gets the season number.</summary>
++    public int SeasonNumber { get; }
++
++    /// <summary>Gets the label.</summary>
++    public string Label { get; }
++
++    /// <summary>Gets a value indicating whether the season is already in the library.</summary>
++    public bool IsAvailable { get; }
++
++    /// <summary>Gets or sets a value indicating whether the season is selected for the request.</summary>
++    [ObservableProperty]
++    private bool _isSelected;
++}
++
++/// <summary>
++/// The confirmation sheet shown before a Seerr request is sent.
++/// </summary>
++public partial class SeerrRequestSheetModel : ObservableObject
++{
++    /// <summary>Gets or sets the title.</summary>
++    [ObservableProperty]
++    private string _title = string.Empty;
++
++    /// <summary>Gets or sets the meta line (year, type).</summary>
++    [ObservableProperty]
++    private string _meta = string.Empty;
++
++    /// <summary>Gets or sets the overview.</summary>
++    [ObservableProperty]
++    private string? _overview;
++
++    /// <summary>Gets or sets the poster url.</summary>
++    [ObservableProperty]
++    private string? _posterUrl;
++
++    /// <summary>Gets or sets a value indicating whether a request is in flight.</summary>
++    [ObservableProperty]
++    private bool _isBusy;
++
++    /// <summary>Gets or sets the status line shown after a request.</summary>
++    [ObservableProperty]
++    private string? _status;
++
++    /// <summary>Gets or sets the card being requested.</summary>
++    [ObservableProperty]
++    private SeerrCardModel? _card;
++
++    /// <summary>Gets the season choices, empty for movies.</summary>
++    public System.Collections.ObjectModel.ObservableCollection<SeerrSeasonChoice> Seasons { get; } = [];
++
++    /// <summary>Gets a value indicating whether the sheet is for a show with seasons.</summary>
++    public bool HasSeasons => Seasons.Count > 0;
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
+--- ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	2026-12-06 21:46:58.099199334 +1100
+@@ -0,0 +1,12 @@
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// A row of Seerr cards.
++/// </summary>
++/// <param name="Name">The row name.</param>
++/// <param name="Items">The cards.</param>
++public sealed record SeerrRowModel(string Name, IReadOnlyList<SeerrCardModel> Items)
++{
++    /// <summary>Gets a value indicating whether the row has any cards.</summary>
++    public bool HasItems => Items.Count > 0;
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs
 --- ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-12-06 21:19:23.234658046 +1100
@@ -2072,8 +2483,29 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 21:40:49.162170558 +1100
-@@ -384,6 +384,12 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 21:52:42.304105959 +1100
+@@ -381,9 +381,33 @@
+   <data name="Player_SkipForward" xml:space="preserve">
+     <value>Fast forward</value>
+   </data>
++  <data name="Seerr_FromSeerr" xml:space="preserve">
++    <value>From Seerr</value>
++  </data>
++  <data name="Seerr_Request" xml:space="preserve">
++    <value>Request</value>
++  </data>
++  <data name="Cancel" xml:space="preserve">
++    <value>Cancel</value>
++  </data>
++  <data name="Seerr_Trending" xml:space="preserve">
++    <value>Trending</value>
++  </data>
++  <data name="Seerr_Movies" xml:space="preserve">
++    <value>Movies on Seerr</value>
++  </data>
++  <data name="Seerr_Tv" xml:space="preserve">
++    <value>TV on Seerr</value>
++  </data>
    <data name="Player_Previous" xml:space="preserve">
      <value>Previous</value>
    </data>
@@ -2086,6 +2518,113 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
    <data name="Player_Next" xml:space="preserve">
      <value>Next</value>
    </data>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-06 21:52:16.378106124 +1100
+@@ -1,3 +1,6 @@
++using System.Collections.ObjectModel;
++using CommunityToolkit.Mvvm.ComponentModel;
++using CommunityToolkit.Mvvm.Input;
+ using System.Globalization;
+ using Jellyfin.Mvvm.Models;
+ using Jellyfin.Mvvm.Services;
+@@ -24,9 +27,25 @@
+     private readonly ILibraryService _libraryService;
+     private readonly IStateService _stateService;
+     private readonly IServerEventService _serverEventService;
++    private readonly ISeerrService _seerrService;
+     private readonly ILogger<HomeViewModel> _logger;
+     private readonly List<(HomeRowModel Row, Func<Task<IReadOnlyList<ItemCardModel>>> Loader, bool Refresh)> _rowLoaders = [];
++
++    [ObservableProperty]
++    private SeerrRequestSheetModel? _requestSheet;
++
++    [ObservableProperty]
++    private bool _isRequestSheetVisible;
+     private DateTime _lastRefresh;
++    private IReadOnlyList<SeerrMediaItem> _seerrTrending = [];
++
++    /// <summary>
++    /// Gets the shared Seerr request sheet.
++    /// </summary>
++    public SeerrRequestCoordinator Requests { get; }
++
++    private IReadOnlyList<SeerrMediaItem> _seerrMovies = [];
++    private IReadOnlyList<SeerrMediaItem> _seerrShows = [];
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="HomeViewModel"/> class.
+@@ -47,12 +66,16 @@
+         IBackdropService backdropService,
+         CardFactory cardFactory,
+         IServerEventService serverEventService,
++        ISeerrService seerrService,
++        SeerrRequestCoordinator requests,
+         ILogger<HomeViewModel> logger)
+         : base(navigationService, applicationService, backdropService, cardFactory)
+     {
+         _libraryService = libraryService;
+         _stateService = stateService;
+         _serverEventService = serverEventService;
++        _seerrService = seerrService;
++        Requests = requests;
+         _logger = logger;
+ 
+         _serverEventService.UserDataChanged += OnUserDataChanged;
+@@ -182,6 +205,43 @@
+     private void AddRow(string name, CardShape shape, Func<Task<IReadOnlyList<ItemCardModel>>> loader, bool refresh = true)
+         => _rowLoaders.Add((new HomeRowModel(name, shape), loader, refresh));
+ 
++    /// <summary>
++    /// Gets the Seerr rows shown below the library rows.
++    /// </summary>
++    public ObservableCollection<SeerrRowModel> SeerrRows { get; } = [];
++
++    private async Task LoadSeerrRowsAsync()
++    {
++        if (!await _seerrService.IsAvailableAsync(CancellationToken.None).ConfigureAwait(true))
++        {
++            return;
++        }
++
++        _seerrTrending = await _seerrService.GetTrendingAsync(1, CancellationToken.None).ConfigureAwait(true);
++        _seerrMovies = await _seerrService.GetDiscoverAsync("movie", 1, CancellationToken.None).ConfigureAwait(true);
++        _seerrShows = await _seerrService.GetDiscoverAsync("tv", 1, CancellationToken.None).ConfigureAwait(true);
++    }
++
++    private void UpdateSeerrRows()
++    {
++        SeerrRows.Clear();
++        AddSeerrRow(Strings.Strings.Seerr_Trending, _seerrTrending);
++        AddSeerrRow(Strings.Strings.Seerr_Movies, _seerrMovies);
++        AddSeerrRow(Strings.Strings.Seerr_Tv, _seerrShows);
++    }
++
++    private void AddSeerrRow(string name, IReadOnlyList<SeerrMediaItem> items)
++    {
++        if (items.Count == 0)
++        {
++            return;
++        }
++
++        SeerrRows.Add(new SeerrRowModel(
++            name,
++            items.Select(item => new SeerrCardModel(item, Requests.OpenCommand)).ToList()));
++    }
++
+     private async Task LoadRowsAsync(bool refreshOnly)
+     {
+         _lastRefresh = DateTime.UtcNow;
+@@ -202,6 +262,9 @@
+ 
+         await Task.WhenAll(tasks).ConfigureAwait(true);
+ 
++        await LoadSeerrRowsAsync().ConfigureAwait(true);
++        UpdateSeerrRows();
++
+         if (FocusedCard is null)
+         {
+             var row = Rows.Where(r => r.HasItems).FirstOrDefault(r => !string.Equals(r.Name, Strings.Strings.Home_MyMedia, StringComparison.Ordinal))
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 21:36:49.010049361 +1100
@@ -2410,3 +2949,201 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          ZoomMode = ZoomMode switch
          {
              ZoomMode.Fit => ZoomMode.AutoCrop,
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-06 21:52:51.365543232 +1100
+@@ -1,3 +1,4 @@
++using System.Collections.ObjectModel;
+ using System.Globalization;
+ using CommunityToolkit.Mvvm.ComponentModel;
+ using Jellyfin.Mvvm.Models;
+@@ -15,6 +16,7 @@
+     private static readonly TimeSpan _debounce = TimeSpan.FromMilliseconds(350);
+ 
+     private readonly ILibraryService _libraryService;
++    private readonly ISeerrService _seerrService;
+     private readonly ILogger<SearchViewModel> _logger;
+     private CancellationTokenSource? _searchCancellation;
+ 
+@@ -42,10 +44,14 @@
+         IApplicationService applicationService,
+         IBackdropService backdropService,
+         CardFactory cardFactory,
++        ISeerrService seerrService,
++        SeerrRequestCoordinator requests,
+         ILogger<SearchViewModel> logger)
+         : base(navigationService, applicationService, backdropService, cardFactory)
+     {
+         _libraryService = libraryService;
++        _seerrService = seerrService;
++        Requests = requests;
+         _logger = logger;
+     }
+ 
+@@ -57,6 +63,22 @@
+     /// </summary>
+     public ObservableRangeCollection<HomeRowModel> Rows { get; } = new();
+ 
++    /// <summary>
++    /// Gets the shared Seerr request sheet.
++    /// </summary>
++    public SeerrRequestCoordinator Requests { get; }
++
++    /// <summary>
++    /// Gets the Seerr (TMDB) results, shown as their own section.
++    /// </summary>
++    public ObservableCollection<SeerrCardModel> SeerrResults { get; } = [];
++
++    /// <summary>
++    /// Gets a value indicating whether the Seerr section has results.
++    /// </summary>
++    [ObservableProperty]
++    private bool _hasSeerrResults;
++
+     /// <inheritdoc />
+     public void Dispose()
+     {
+@@ -88,6 +110,8 @@
+         if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
+         {
+             Rows.Clear();
++            SeerrResults.Clear();
++            HasSeerrResults = false;
+             EmptyMessage = null;
+             IsSearching = false;
+             return;
+@@ -132,7 +156,18 @@
+             cancellationToken.ThrowIfCancellationRequested();
+ 
+             Rows.ReplaceRange(rows.Where(r => r.HasItems));
+-            EmptyMessage = Rows.Count == 0
++
++            var seerrHits = await _seerrService.SearchAsync(term, 1, cancellationToken).ConfigureAwait(true);
++            cancellationToken.ThrowIfCancellationRequested();
++            SeerrResults.Clear();
++            foreach (var hit in seerrHits)
++            {
++                SeerrResults.Add(new SeerrCardModel(hit, Requests.OpenCommand));
++            }
++
++            HasSeerrResults = SeerrResults.Count > 0;
++
++            EmptyMessage = Rows.Count == 0 && SeerrResults.Count == 0
+                 ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Search_NoResults, term)
+                 : null;
+         }
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 21:52:16.369093363 +1100
+@@ -0,0 +1,111 @@
++using CommunityToolkit.Mvvm.ComponentModel;
++using CommunityToolkit.Mvvm.Input;
++using Jellyfin.Mvvm.Models;
++using Jellyfin.Mvvm.Services;
++
++namespace Jellyfin.Mvvm.ViewModels;
++
++/// <summary>
++/// Owns the Seerr request sheet so any page showing Seerr cards can confirm a request.
++/// </summary>
++public sealed partial class SeerrRequestCoordinator : ObservableObject
++{
++    private readonly ISeerrService _seerrService;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="SeerrRequestCoordinator"/> class.
++    /// </summary>
++    /// <param name="seerrService">The Seerr service.</param>
++    public SeerrRequestCoordinator(ISeerrService seerrService)
++    {
++        _seerrService = seerrService;
++    }
++
++    /// <summary>Gets or sets the sheet being shown.</summary>
++    [ObservableProperty]
++    private SeerrRequestSheetModel? _sheet;
++
++    /// <summary>Gets or sets a value indicating whether the sheet is visible.</summary>
++    [ObservableProperty]
++    private bool _isVisible;
++
++    /// <summary>
++    /// Opens the sheet for a card.
++    /// </summary>
++    /// <param name="card">The card.</param>
++    [RelayCommand]
++    private async Task OpenAsync(SeerrCardModel? card)
++    {
++        if (card is null)
++        {
++            return;
++        }
++
++        var sheet = new SeerrRequestSheetModel
++        {
++            Title = card.Title,
++            Meta = card.Subtitle,
++            PosterUrl = card.PosterUrl,
++            Card = card
++        };
++        Sheet = sheet;
++        IsVisible = true;
++
++        var detail = await _seerrService.GetDetailAsync(card.MediaType, card.TmdbId, CancellationToken.None).ConfigureAwait(true);
++        if (detail is null)
++        {
++            return;
++        }
++
++        sheet.Overview = detail.Overview;
++        foreach (var season in detail.Seasons)
++        {
++            sheet.Seasons.Add(new SeerrSeasonChoice(season));
++        }
++
++        if (detail.Seasons.Count > 0)
++        {
++            sheet.Meta = "Show · " + detail.Seasons.Count + " seasons";
++        }
++    }
++
++    /// <summary>
++    /// Sends the request shown in the sheet.
++    /// </summary>
++    [RelayCommand]
++    private async Task ConfirmAsync()
++    {
++        var sheet = Sheet;
++        if (sheet?.Card is not { } card || sheet.IsBusy)
++        {
++            return;
++        }
++
++        sheet.IsBusy = true;
++        var ok = card.MediaType == "tv"
++            ? await _seerrService.RequestShowAsync(
++                card.TmdbId,
++                sheet.Seasons.Where(season => season.IsSelected).Select(season => season.SeasonNumber).ToList(),
++                CancellationToken.None).ConfigureAwait(true)
++            : await _seerrService.RequestMovieAsync(card.TmdbId, CancellationToken.None).ConfigureAwait(true);
++
++        sheet.IsBusy = false;
++        sheet.Status = ok ? "Request sent" : "The request could not be sent";
++        if (ok)
++        {
++            await Task.Delay(1200).ConfigureAwait(true);
++            IsVisible = false;
++            Sheet = null;
++        }
++    }
++
++    /// <summary>
++    /// Closes the sheet.
++    /// </summary>
++    [RelayCommand]
++    private void Close()
++    {
++        IsVisible = false;
++        Sheet = null;
++    }
++}
