@@ -448,8 +448,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      </Thickness>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-06 21:52:06.065351746 +1100
-@@ -96,6 +96,35 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-06 22:09:21.325678474 +1100
+@@ -96,6 +96,52 @@
          </Button>
      </DataTemplate>
  
@@ -482,35 +482,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates
 +            </Button>
 +        </DataTemplate>
 +
-     <!--  A horizontally scrolling row of cards  -->
-     <DataTemplate x:Key="CardRowTemplate"
-                   x:DataType="models:HomeRowModel">
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
---- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-06 21:52:24.522586679 +1100
-@@ -49,6 +49,8 @@
-         services.AddSingleton<IImageUrlService, ImageUrlService>();
-         services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
-         services.AddSingleton<IBackdropService, BackdropService>();
-+        services.AddSingleton<ISeerrService, SeerrService>();
-+        services.AddSingleton<SeerrRequestCoordinator>();
-         services.AddSingleton<CardFactory>();
-         services.AddSingleton<PlaybackManager>();
-         services.AddSingleton<IServerEventService, ServerEventService>();
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
---- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 22:03:48.383733633 +1100
-@@ -1,10 +1,32 @@
- <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
-                    xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-+                   xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
-                    xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
-+                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
-                    xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
-                    xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
-                    x:DataType="vm:HomeViewModel">
-+    <controls:PageView.Resources>
 +        <DataTemplate x:Key="SeerrRowTemplate" x:DataType="models:SeerrRowModel">
 +            <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasItems}">
 +                <TextBlock Margin="{DynamicResource PageMargin}"
@@ -528,34 +499,57 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axam
 +                </ScrollViewer>
 +            </StackPanel>
 +        </DataTemplate>
-+    </controls:PageView.Resources>
+     <!--  A horizontally scrolling row of cards  -->
+     <DataTemplate x:Key="CardRowTemplate"
+                   x:DataType="models:HomeRowModel">
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
+--- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-06 21:52:24.522586679 +1100
+@@ -49,6 +49,8 @@
+         services.AddSingleton<IImageUrlService, ImageUrlService>();
+         services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
+         services.AddSingleton<IBackdropService, BackdropService>();
++        services.AddSingleton<ISeerrService, SeerrService>();
++        services.AddSingleton<SeerrRequestCoordinator>();
+         services.AddSingleton<CardFactory>();
+         services.AddSingleton<PlaybackManager>();
+         services.AddSingleton<IServerEventService, ServerEventService>();
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ViewLocator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs
+--- ./src/Jellyfin.Avalonia/ViewLocator.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs	2026-12-06 22:09:14.849895320 +1100
+@@ -25,6 +25,7 @@
+         [typeof(LibraryViewModel)] = () => new LibraryView(),
+         [typeof(ItemDetailsViewModel)] = () => new ItemDetailsView(),
+         [typeof(SearchViewModel)] = () => new SearchView(),
++        [typeof(DiscoverViewModel)] = () => new DiscoverView(),
+         [typeof(SettingsViewModel)] = () => new SettingsView(),
+         [typeof(DeviceProfileViewModel)] = () => new DeviceProfileView(),
+         [typeof(PlayerViewModel)] = () => new PlayerView(),
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml
+--- ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	2026-12-06 22:09:21.325452296 +1100
+@@ -0,0 +1,74 @@
++<controls:PageView x:Class="Jellyfin.Avalonia.Views.DiscoverView"
++                   xmlns="https://github.com/avaloniaui"
++                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++                   xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
++                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
++                   xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
++                   xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
++                   x:DataType="vm:DiscoverViewModel">
++    <Grid RowDefinitions="Auto,*">
++        <TextBlock Grid.Row="0"
++                   Margin="{DynamicResource PageMargin}"
++                   Classes="h1"
++                   Text="{x:Static strings:Strings.Seerr_Discover}" />
++        <ScrollViewer Grid.Row="1"
++                      HorizontalScrollBarVisibility="Disabled">
++            <ItemsControl Margin="0,0,0,48"
++                          ItemTemplate="{StaticResource SeerrRowTemplate}"
++                          ItemsSource="{Binding Rows}" />
++        </ScrollViewer>
 +
-     <Grid RowDefinitions="Auto,*">
-         <ContentControl Name="Header"
-                         Grid.Row="0"
-@@ -15,9 +37,14 @@
- 
-         <ScrollViewer Grid.Row="1"
-                       HorizontalScrollBarVisibility="Disabled">
--            <ItemsControl Margin="0,0,0,48"
--                          ItemTemplate="{StaticResource CardRowTemplate}"
--                          ItemsSource="{Binding Rows}" />
-+            <StackPanel>
-+                <ItemsControl ItemTemplate="{StaticResource CardRowTemplate}"
-+                              ItemsSource="{Binding Rows}" />
-+                <!--  Seerr rows (trending, movies, shows) below the library rows  -->
-+                <ItemsControl Margin="0,0,0,48"
-+                              ItemTemplate="{StaticResource SeerrRowTemplate}"
-+                              ItemsSource="{Binding SeerrRows}" />
-+            </StackPanel>
-         </ScrollViewer>
- 
-         <ProgressBar Grid.Row="1"
-@@ -26,6 +53,59 @@
-                      IsIndeterminate="True"
-                      IsVisible="{Binding Loading}" />
- 
-+        <!--  Seerr request confirmation  -->
++        <!--  Seerr request sheet  -->
 +        <Panel Grid.RowSpan="2"
 +               Background="#B0000000"
 +               IsVisible="{Binding Requests.IsVisible}">
@@ -607,10 +601,43 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axam
 +                </StackPanel>
 +            </Border>
 +        </Panel>
++    </Grid>
++</controls:PageView>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs
+--- ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs	2026-12-06 22:09:21.317477293 +1100
+@@ -0,0 +1,18 @@
++using Jellyfin.Avalonia.Controls;
++using Jellyfin.Mvvm.ViewModels;
 +
-         <StackPanel Grid.Row="1"
-                     HorizontalAlignment="Center"
-                     VerticalAlignment="Center"
++namespace Jellyfin.Avalonia.Views;
++
++/// <summary>
++/// The view for <see cref="DiscoverViewModel"/>.
++/// </summary>
++public partial class DiscoverView : PageView
++{
++    /// <summary>
++    /// Initializes a new instance of the <see cref="DiscoverView"/> class.
++    /// </summary>
++    public DiscoverView()
++    {
++        InitializeComponent();
++    }
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
+--- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 22:09:31.088703151 +1100
+@@ -1,7 +1,9 @@
+ <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
+                    xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++                   xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
+                    xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
++                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
+                    xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
+                    xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
+                    x:DataType="vm:HomeViewModel">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
@@ -664,8 +691,35 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.a
                             ItemsSource="{Binding Items}">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-02 03:26:29.803549499 +1100
-@@ -24,9 +24,9 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-06 22:14:14.813009020 +1100
+@@ -11,6 +11,26 @@
+              x:DataType="vm:MainViewModel"
+              Background="{DynamicResource BackgroundBrush}"
+              XYFocus.NavigationModes="Enabled">
++    <UserControl.Styles>
++        <!--  Phones fit three tabs only when the buttons are tightened  -->
++        <Style Selector=".compact StackPanel.tabs > Button">
++            <Setter Property="Padding" Value="10,4" />
++            <Setter Property="FontSize" Value="14" />
++        </Style>
++
++        <!--  The status bar already shows the time; the clock costs the width of a tab on a phone  -->
++        <Style Selector=".compact TextBlock.clock">
++            <Setter Property="IsVisible" Value="False" />
++        </Style>
++
++        <Style Selector="StackPanel.tabs">
++            <Setter Property="Spacing" Value="8" />
++        </Style>
++
++        <Style Selector=".compact StackPanel.tabs">
++            <Setter Property="Spacing" Value="6" />
++        </Style>
++    </UserControl.Styles>
+     <!--  Scales the whole interface on small viewports such as TVs (960x540 dp) and phones  -->
+     <LayoutTransformControl Name="ScaleHost">
+         <Grid>
+@@ -24,9 +44,9 @@
              <DockPanel>
                  <!--  Main toolbar  -->
                  <Grid Name="Toolbar"
@@ -678,7 +732,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                        DockPanel.Dock="Top"
                        IsVisible="{Binding ShowToolbar}">
                      <StackPanel Grid.Column="0"
-@@ -45,9 +45,7 @@
+@@ -45,9 +65,7 @@
                                  Classes="icon flat"
                                  Command="{Binding SwitchUserCommand}"
                                  ToolTip.Tip="{x:Static strings:Strings.SwitchUser}">
@@ -689,18 +743,41 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                                  <Panel>
                                      <TextBlock HorizontalAlignment="Center"
                                                 VerticalAlignment="Center"
-@@ -87,7 +85,7 @@
+@@ -63,14 +81,17 @@
+ 
+                     <StackPanel Grid.Column="1"
+                                 VerticalAlignment="Center"
+-                                Orientation="Horizontal"
+-                                Spacing="8">
++                                Classes="tabs"
++                                Orientation="Horizontal">
+                         <Button Classes.active="{Binding ActiveToolbarItem, Converter={x:Static conv:JellyfinConverters.EnumEquals}, ConverterParameter=Home}"
+                                 Command="{Binding GoHomeCommand}"
+                                 Content="{x:Static strings:Strings.Home}" />
+                         <Button Classes.active="{Binding ActiveToolbarItem, Converter={x:Static conv:JellyfinConverters.EnumEquals}, ConverterParameter=Search}"
+                                 Command="{Binding GoSearchCommand}"
+                                 Content="{x:Static strings:Strings.Search}" />
++                        <Button Classes.active="{Binding ActiveToolbarItem, Converter={x:Static conv:JellyfinConverters.EnumEquals}, ConverterParameter=Discover}"
++                                Command="{Binding GoDiscoverCommand}"
++                                Content="{x:Static strings:Strings.Seerr_Tab}" />
+                     </StackPanel>
+ 
+                     <StackPanel Grid.Column="2"
+@@ -86,8 +107,9 @@
+                                               Height="24"
                                                Symbol="Settings" />
                          </Button>
-                         <TextBlock VerticalAlignment="Center"
+-                        <TextBlock VerticalAlignment="Center"
 -                                   FontSize="{DynamicResource FontSizeXl}"
++                        <TextBlock Name="Clock"
++                                   VerticalAlignment="Center"
 +                                   Classes="clock"
                                     FontWeight="SemiBold"
                                     IsVisible="{Binding IsClockVisible}"
                                     Text="{Binding ClockText}" />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-02 04:18:53.447133844 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-06 22:14:14.813144908 +1100
 @@ -5,6 +5,7 @@
  using Avalonia.Interactivity;
  using Avalonia.Media;
@@ -717,7 +794,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      private TopLevel? _topLevel;
  
      /// <summary>
-@@ -33,18 +35,39 @@
+@@ -33,18 +35,44 @@
  
      private MainViewModel? ViewModel => DataContext as MainViewModel;
  
@@ -760,6 +837,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
 +            Resources["ToolbarHeight"] = compact ? 56d : 72d;
 +            Resources["ToolbarMargin"] = compact ? new Thickness(12, 4, 12, 0) : new Thickness(32, 8, 32, 0);
 +            Resources["SettingsMargin"] = compact ? new Thickness(12, 0, 12, 12) : new Thickness(48, 0, 48, 48);
++            if (this.FindControl<TextBlock>("Clock") is { } clock)
++            {
++                // Phones need the width for the third tab; the status bar already shows the time.
++                clock.IsVisible = !compact;
++            }
 +        }
      }
  
@@ -2042,6 +2124,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
 +    /// <summary>Gets a value indicating whether the row has any cards.</summary>
 +    public bool HasItems => Items.Count > 0;
 +}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ToolbarItem.cs
+--- ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ToolbarItem.cs	2026-12-06 22:09:14.849716293 +1100
+@@ -28,5 +28,10 @@
+     /// <summary>
+     /// The settings item.
+     /// </summary>
+-    Settings = 4
++    Settings = 4,
++
++    /// <summary>
++    /// The discover (Seerr) item.
++    /// </summary>
++    Discover = 5
+ }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs
 --- ./src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IImageUrlService.cs	2026-12-06 21:19:23.234658046 +1100
@@ -2514,11 +2611,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 22:03:43.587309124 +1100
-@@ -381,9 +381,33 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-06 22:11:25.338257025 +1100
+@@ -381,9 +381,39 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
    </data>
++  <data name="Seerr_Tab" xml:space="preserve">
++    <value>Seerr</value>
++  </data>
++  <data name="Seerr_Discover" xml:space="preserve">
++    <value>Discover</value>
++  </data>
 +  <data name="Seerr_FromSeerr" xml:space="preserve">
 +    <value>From Seerr</value>
 +  </data>
@@ -2549,21 +2652,112 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
    <data name="Player_Next" xml:space="preserve">
      <value>Next</value>
    </data>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-06 22:09:14.849618734 +1100
+@@ -0,0 +1,91 @@
++using System.Collections.ObjectModel;
++using Jellyfin.Mvvm.Models;
++using Jellyfin.Mvvm.Services;
++using Jellyfin.Mvvm.ViewModels.Facades;
++using Microsoft.Extensions.Logging;
++
++namespace Jellyfin.Mvvm.ViewModels;
++
++/// <summary>
++/// Discover view model: trending, movies and shows from Seerr that are not in the library.
++/// </summary>
++public sealed partial class DiscoverViewModel : BrowseViewModel
++{
++    private readonly ISeerrService _seerrService;
++    private readonly ILogger<DiscoverViewModel> _logger;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="DiscoverViewModel"/> class.
++    /// </summary>
++    /// <param name="navigationService">The navigation service.</param>
++    /// <param name="applicationService">The application service.</param>
++    /// <param name="backdropService">The backdrop service.</param>
++    /// <param name="cardFactory">The card factory.</param>
++    /// <param name="seerrService">The Seerr service.</param>
++    /// <param name="requests">The shared request sheet.</param>
++    /// <param name="logger">The logger.</param>
++    public DiscoverViewModel(
++        INavigationService navigationService,
++        IApplicationService applicationService,
++        IBackdropService backdropService,
++        CardFactory cardFactory,
++        ISeerrService seerrService,
++        SeerrRequestCoordinator requests,
++        ILogger<DiscoverViewModel> logger)
++        : base(navigationService, applicationService, backdropService, cardFactory)
++    {
++        _seerrService = seerrService;
++        _logger = logger;
++        Requests = requests;
++    }
++
++    /// <inheritdoc />
++    public override ToolbarItem ActiveToolbarItem => ToolbarItem.Discover;
++
++    /// <summary>
++    /// Gets the shared Seerr request sheet.
++    /// </summary>
++    public SeerrRequestCoordinator Requests { get; }
++
++    /// <summary>
++    /// Gets the rows.
++    /// </summary>
++    public ObservableCollection<SeerrRowModel> Rows { get; } = [];
++
++    /// <inheritdoc />
++    protected override async ValueTask InitializeAsync(object? parameter)
++    {
++        Rows.Clear();
++        try
++        {
++            if (!await _seerrService.IsAvailableAsync(CancellationToken.None).ConfigureAwait(true))
++            {
++                return;
++            }
++
++            var groups = new (string Name, Func<Task<IReadOnlyList<SeerrMediaItem>>> Load)[]
++            {
++                (Strings.Strings.Seerr_Trending, () => _seerrService.GetTrendingAsync(1, CancellationToken.None).AsTask()),
++                (Strings.Strings.Seerr_Movies, () => _seerrService.GetDiscoverAsync("movie", 1, CancellationToken.None).AsTask()),
++                (Strings.Strings.Seerr_Tv, () => _seerrService.GetDiscoverAsync("tv", 1, CancellationToken.None).AsTask()),
++            };
++
++            foreach (var group in groups)
++            {
++                var items = await group.Load().ConfigureAwait(true);
++                if (items.Count == 0)
++                {
++                    continue;
++                }
++
++                Rows.Add(new SeerrRowModel(
++                    group.Name,
++                    items.Select(item => new SeerrCardModel(item, Requests.OpenCommand)).ToList()));
++            }
++        }
++        catch (Exception ex)
++        {
++            _logger.LogWarning(ex, "Unable to load discover rows");
++        }
++    }
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-06 21:52:16.378106124 +1100
-@@ -1,3 +1,6 @@
-+using System.Collections.ObjectModel;
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-06 22:09:31.088819419 +1100
+@@ -1,3 +1,5 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
 +using CommunityToolkit.Mvvm.Input;
  using System.Globalization;
  using Jellyfin.Mvvm.Models;
  using Jellyfin.Mvvm.Services;
-@@ -24,9 +27,25 @@
-     private readonly ILibraryService _libraryService;
-     private readonly IStateService _stateService;
+@@ -26,8 +28,15 @@
      private readonly IServerEventService _serverEventService;
-+    private readonly ISeerrService _seerrService;
      private readonly ILogger<HomeViewModel> _logger;
      private readonly List<(HomeRowModel Row, Func<Task<IReadOnlyList<ItemCardModel>>> Loader, bool Refresh)> _rowLoaders = [];
 +
@@ -2573,89 +2767,30 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewMode
 +    [ObservableProperty]
 +    private bool _isRequestSheetVisible;
      private DateTime _lastRefresh;
-+    private IReadOnlyList<SeerrMediaItem> _seerrTrending = [];
-+
-+    /// <summary>
-+    /// Gets the shared Seerr request sheet.
-+    /// </summary>
-+    public SeerrRequestCoordinator Requests { get; }
-+
-+    private IReadOnlyList<SeerrMediaItem> _seerrMovies = [];
-+    private IReadOnlyList<SeerrMediaItem> _seerrShows = [];
  
++
      /// <summary>
      /// Initializes a new instance of the <see cref="HomeViewModel"/> class.
-@@ -47,12 +66,16 @@
-         IBackdropService backdropService,
-         CardFactory cardFactory,
-         IServerEventService serverEventService,
-+        ISeerrService seerrService,
-+        SeerrRequestCoordinator requests,
-         ILogger<HomeViewModel> logger)
-         : base(navigationService, applicationService, backdropService, cardFactory)
-     {
-         _libraryService = libraryService;
-         _stateService = stateService;
-         _serverEventService = serverEventService;
-+        _seerrService = seerrService;
-+        Requests = requests;
-         _logger = logger;
+     /// </summary>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
+--- ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-06 22:09:21.317336244 +1100
+@@ -137,6 +137,15 @@
+     }
  
-         _serverEventService.UserDataChanged += OnUserDataChanged;
-@@ -182,6 +205,43 @@
-     private void AddRow(string name, CardShape shape, Func<Task<IReadOnlyList<ItemCardModel>>> loader, bool refresh = true)
-         => _rowLoaders.Add((new HomeRowModel(name, shape), loader, refresh));
- 
-+    /// <summary>
-+    /// Gets the Seerr rows shown below the library rows.
-+    /// </summary>
-+    public ObservableCollection<SeerrRowModel> SeerrRows { get; } = [];
-+
-+    private async Task LoadSeerrRowsAsync()
+     [RelayCommand]
++    private async Task GoDiscoverAsync()
 +    {
-+        if (!await _seerrService.IsAvailableAsync(CancellationToken.None).ConfigureAwait(true))
++        if (CurrentPage is not DiscoverViewModel)
 +        {
-+            return;
++            await _navigationService.NavigateAsync<DiscoverViewModel>().ConfigureAwait(true);
 +        }
-+
-+        _seerrTrending = await _seerrService.GetTrendingAsync(1, CancellationToken.None).ConfigureAwait(true);
-+        _seerrMovies = await _seerrService.GetDiscoverAsync("movie", 1, CancellationToken.None).ConfigureAwait(true);
-+        _seerrShows = await _seerrService.GetDiscoverAsync("tv", 1, CancellationToken.None).ConfigureAwait(true);
 +    }
 +
-+    private void UpdateSeerrRows()
-+    {
-+        SeerrRows.Clear();
-+        AddSeerrRow(Strings.Strings.Seerr_Trending, _seerrTrending);
-+        AddSeerrRow(Strings.Strings.Seerr_Movies, _seerrMovies);
-+        AddSeerrRow(Strings.Strings.Seerr_Tv, _seerrShows);
-+    }
-+
-+    private void AddSeerrRow(string name, IReadOnlyList<SeerrMediaItem> items)
-+    {
-+        if (items.Count == 0)
-+        {
-+            return;
-+        }
-+
-+        SeerrRows.Add(new SeerrRowModel(
-+            name,
-+            items.Select(item => new SeerrCardModel(item, Requests.OpenCommand)).ToList()));
-+    }
-+
-     private async Task LoadRowsAsync(bool refreshOnly)
++    [RelayCommand]
+     private async Task GoSearchAsync()
      {
-         _lastRefresh = DateTime.UtcNow;
-@@ -202,6 +262,9 @@
- 
-         await Task.WhenAll(tasks).ConfigureAwait(true);
- 
-+        await LoadSeerrRowsAsync().ConfigureAwait(true);
-+        UpdateSeerrRows();
-+
-         if (FocusedCard is null)
-         {
-             var row = Rows.Where(r => r.HasItems).FirstOrDefault(r => !string.Equals(r.Name, Strings.Strings.Home_MyMedia, StringComparison.Ordinal))
+         if (CurrentPage is not SearchViewModel)
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-06 22:03:25.280163487 +1100
