@@ -850,8 +850,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-08 18:49:05.114944640 +1100
-@@ -38,6 +38,48 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-08 23:53:10.273525404 +1100
+@@ -38,6 +38,82 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
          </Style>
@@ -897,10 +897,44 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Width" Value="30" />
 +            <Setter Property="Height" Value="30" />
 +        </Style>
++        <Style Selector="Border#NextUpPanel">
++            <Setter Property="MinWidth" Value="320" />
++            <Setter Property="MaxWidth" Value="420" />
++        </Style>
++        <Style Selector=".compact Border#NextUpPanel">
++            <Setter Property="HorizontalAlignment" Value="Stretch" />
++            <Setter Property="Margin" Value="12,0,12,16" />
++            <Setter Property="Padding" Value="10" />
++            <Setter Property="MinWidth" Value="0" />
++            <Setter Property="MaxWidth" Value="520" />
++        </Style>
++        <Style Selector=".compact Border#NextUpImage">
++            <Setter Property="Height" Value="80" />
++        </Style>
++        <Style Selector=".compact StackPanel#NextUpContent">
++            <Setter Property="Spacing" Value="6" />
++        </Style>
++        <Style Selector="TextBlock#NextUpSubtitle">
++            <Setter Property="MaxLines" Value="2" />
++        </Style>
++        <Style Selector=".compact TextBlock#NextUpSubtitle">
++            <Setter Property="MaxLines" Value="1" />
++        </Style>
++        <Style Selector="Border#FinishedPanel">
++            <Setter Property="MinWidth" Value="280" />
++            <Setter Property="MaxWidth" Value="420" />
++        </Style>
++        <Style Selector=".compact Border#FinishedPanel">
++            <Setter Property="HorizontalAlignment" Value="Stretch" />
++            <Setter Property="Margin" Value="12,0,12,0" />
++            <Setter Property="Padding" Value="14" />
++            <Setter Property="MinWidth" Value="0" />
++            <Setter Property="MaxWidth" Value="520" />
++        </Style>
      </controls:PageView.Styles>
  
      <Grid>
-@@ -86,15 +128,15 @@
+@@ -86,15 +162,15 @@
  
          <!--  Controls overlay  -->
          <Panel Name="Overlay"
@@ -919,7 +953,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <Button Grid.Column="0"
                          Margin="0,0,16,0"
                          VerticalAlignment="Top"
-@@ -121,67 +163,9 @@
+@@ -121,67 +197,9 @@
                                 Text="{Binding Subtitle}"
                                 TextTrimming="CharacterEllipsis" />
                  </StackPanel>
@@ -990,7 +1024,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -231,6 +215,110 @@
+@@ -231,6 +249,110 @@
                                                Symbol="FullScreenMaximize" />
                          </Button>
                      </StackPanel>
@@ -1101,7 +1135,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Grid>
              </StackPanel>
          </Panel>
-@@ -257,8 +345,9 @@
+@@ -257,8 +379,9 @@
          </StackPanel>
  
          <!--  Skip intro / credits  -->
@@ -1112,16 +1146,58 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  HorizontalAlignment="Right"
                  VerticalAlignment="Bottom"
                  Classes="accent"
-@@ -356,6 +445,28 @@
-                 </StackPanel>
+@@ -318,16 +441,19 @@
+         </Border>
+ 
+         <!--  Next up  -->
+-        <Border Width="420"
++        <Border Name="NextUpPanel"
+                 Margin="48"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Bottom"
++                ZIndex="20"
+                 Classes="panel"
+                 IsVisible="{Binding IsNextUpVisible}">
+-            <StackPanel Spacing="16">
++            <StackPanel Name="NextUpContent"
++                        Spacing="16">
+                 <TextBlock Classes="caption"
+                            Text="{x:Static strings:Strings.Player_UpNext}" />
+-                <Border Height="200"
++                <Border Name="NextUpImage"
++                        Height="200"
+                         ClipToBounds="True"
+                         CornerRadius="{DynamicResource RadiusDefault}"
+                         IsVisible="{Binding NextUpShowsImage}">
+@@ -338,11 +464,15 @@
+                     </Panel>
+                 </Border>
+                 <TextBlock Classes="h3"
++                           MaxLines="2"
+                            Text="{Binding NextUpTitle}"
+-                           TextTrimming="CharacterEllipsis" />
+-                <TextBlock Classes="caption"
++                           TextTrimming="CharacterEllipsis"
++                           TextWrapping="Wrap" />
++                <TextBlock Name="NextUpSubtitle"
++                           Classes="caption"
+                            Text="{Binding NextUpSubtitle}"
+-                           TextTrimming="CharacterEllipsis" />
++                           TextTrimming="CharacterEllipsis"
++                           TextWrapping="Wrap" />
+                 <TextBlock FontWeight="SemiBold"
+                            Text="{Binding NextUpCountdownText}" />
+                 <StackPanel Orientation="Horizontal"
+@@ -357,10 +487,34 @@
              </StackPanel>
          </Border>
-+
+ 
 +        <!--  Finished  -->
-+        <Border Width="420"
++        <Border Name="FinishedPanel"
 +                Margin="48"
 +                HorizontalAlignment="Center"
 +                VerticalAlignment="Center"
++                ZIndex="20"
 +                Classes="panel"
 +                IsVisible="{Binding IsFinishedVisible}">
 +            <StackPanel Spacing="16">
@@ -1138,12 +1214,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                </StackPanel>
 +            </StackPanel>
 +        </Border>
- 
++
          <!--  Errors  -->
          <Border MaxWidth="560"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center"
++                ZIndex="30"
+                 Classes="panel"
+                 IsVisible="{Binding HasPlaybackError}">
+             <StackPanel Spacing="16">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-08 18:53:52.349146442 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-08 23:53:06.261410678 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -1262,10 +1344,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,10 +203,14 @@
+@@ -171,10 +203,19 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
++                EnterImmersiveForVideo();
++                break;
++            case nameof(PlayerViewModel.IsPlaying) when _viewModel?.IsPlaying == true:
++                // Re-apply once playback really starts, in case the first frame appeared before the window
++                // had focus and the system bars ignored the earlier hide.
 +                EnterImmersiveForVideo();
                  break;
              case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
@@ -1277,7 +1364,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
              case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
                  Dispatcher.UIThread.Post(() => ErrorCloseButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
                  break;
-@@ -219,6 +255,27 @@
+@@ -219,6 +260,27 @@
      /// <summary>
      /// Platforms that render video behind the canvas need a transparent page and shell.
      /// </summary>
@@ -1305,7 +1392,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -252,10 +309,19 @@
+@@ -252,10 +314,19 @@
      /// </summary>
      private void UpdateCursor()
      {
@@ -1326,7 +1413,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void FocusMenu()
      {
          var first = MenuItems.GetVisualDescendants().OfType<Button>().FirstOrDefault();
-@@ -271,14 +337,34 @@
+@@ -271,14 +342,34 @@
          }
      }
  
@@ -1362,7 +1449,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (_viewModel.IsMenuOpen)
          {
              _viewModel.CloseMenuCommand.Execute(null);
-@@ -300,6 +386,11 @@
+@@ -300,6 +391,11 @@
  
      private void OnInputDoubleTapped(object? sender, TappedEventArgs e)
      {
@@ -1374,7 +1461,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          // The first click of a double click toggled playback, so put it back.
          if (_pausedBeforeClick is { } paused && _viewModel?.Manager.Player is { } player)
          {
-@@ -314,7 +405,30 @@
+@@ -314,7 +410,30 @@
          }
  
          _pausedBeforeClick = null;
@@ -1406,7 +1493,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      }
  
      private void ToggleFullScreen()
-@@ -344,6 +458,18 @@
+@@ -344,6 +463,18 @@
              return;
          }
  
@@ -1425,7 +1512,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -369,7 +495,7 @@
+@@ -369,7 +500,7 @@
          }
  
          // When the controls are hidden the remote controls playback directly, like the Android TV client.
@@ -1434,7 +1521,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (controlsHidden)
          {
              switch (e.Key)
-@@ -418,7 +544,5 @@
+@@ -418,7 +549,5 @@
  
              e.Handled = true;
          }
@@ -1982,8 +2069,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidAudi
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-08 18:27:05.411950501 +1100
-@@ -0,0 +1,171 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-08 23:52:09.275175224 +1100
+@@ -0,0 +1,197 @@
 +using Android.App;
 +using Android.OS;
 +using Android.Views;
@@ -2059,6 +2146,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        }
 +
 +        activity.RunOnUiThread(() => Apply(activity, fullScreen));
++        if (fullScreen)
++        {
++            ScheduleReapply(activity);
++        }
 +    }
 +
 +    /// <summary>
@@ -2074,7 +2165,26 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        if (MainActivity.Current is { } activity)
 +        {
 +            activity.RunOnUiThread(() => Apply(activity, _isFullScreen));
++            if (_isFullScreen)
++            {
++                ScheduleReapply(activity);
++            }
 +        }
++    }
++
++    // On some devices the insets controller is ignored until the window has been laid out and focused.
++    // Apply once more after the first frames; the state check keeps a later exit from re-entering.
++    private void ScheduleReapply(Activity activity)
++    {
++        activity.Window?.DecorView?.PostDelayed(
++            () =>
++            {
++                if (_isFullScreen && ReferenceEquals(MainActivity.Current, activity))
++                {
++                    Apply(activity, true);
++                }
++            },
++            500);
 +    }
 +
 +    // Unspecified hands control back to the sensor, which leaves the phone landscape when the user
@@ -2116,11 +2226,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        WindowCompat.SetDecorFitsSystemWindows(window, !fullScreen);
 +        if (fullScreen)
 +        {
-+            window.AddFlags(WindowManagerFlags.LayoutNoLimits);
++            // The full screen flag is a fallback for devices that occasionally ignore the insets controller.
++            window.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
 +        }
 +        else
 +        {
-+            window.ClearFlags(WindowManagerFlags.LayoutNoLimits);
++            window.ClearFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
 +        }
 +
 +        var controller = WindowCompat.GetInsetsController(window, window.DecorView);
@@ -2137,6 +2248,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +                controller.Show(WindowInsetsCompat.Type.SystemBars());
 +            }
 +        }
++
++        window.DecorView?.RequestApplyInsets();
 +
 +        if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
 +        {
@@ -2226,7 +2339,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidScre
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-08 18:47:41.996256974 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-08 23:50:23.513991681 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
  using Android.Content.PM;
@@ -2246,7 +2359,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
      Theme = "@style/JellyfinTheme",
      Icon = "@mipmap/ic_launcher",
      MainLauncher = true,
-@@ -19,4 +22,62 @@
+@@ -19,4 +22,77 @@
  [IntentFilter([ActionMain], Categories = [CategoryLauncher, CategoryLeanbackLauncher])]
  public class MainActivity : AvaloniaMainActivity
  {
@@ -2286,6 +2399,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
 +        if (App.IsInitialized && App.Services.GetService(typeof(IAppLifecycleService)) is IAppLifecycleService lifecycle)
 +        {
 +            lifecycle.NotifyForegrounded();
++        }
++
++        AndroidFullScreenService.Instance?.Reapply();
++    }
++
++    /// <inheritdoc />
++    public override void OnWindowFocusChanged(bool hasFocus)
++    {
++        base.OnWindowFocusChanged(hasFocus);
++
++        // Hiding the system bars can be ignored before the window first gains focus. Apply the current
++        // state again when focus comes back, so a video cannot start with the status bar still visible.
++        if (hasFocus)
++        {
++            AndroidFullScreenService.Instance?.Reapply();
 +        }
 +    }
 +
@@ -2674,7 +2802,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs /
  }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs
 --- ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-08 18:52:56.100051598 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-08 18:58:11.897762243 +1100
 @@ -39,6 +39,8 @@
      private readonly IPreferencesService _preferencesService;
      private readonly IPlayerBackend _backend;
