@@ -231,7 +231,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs
 --- ./src/Jellyfin.Avalonia/MainWindow.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs	2026-12-08 18:27:53.624800720 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs	2026-12-08 18:47:42.014256910 +1100
 @@ -4,6 +4,8 @@
  using Avalonia.Interactivity;
  using Avalonia.Media.Imaging;
@@ -241,7 +241,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home
  
  namespace Jellyfin.Avalonia;
  
-@@ -64,6 +66,20 @@
+@@ -13,6 +15,7 @@
+ public class MainWindow : Window
+ {
+     private WindowState _windowedState = WindowState.Normal;
++    private bool _wasMinimized;
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="MainWindow"/> class.
+@@ -64,6 +67,26 @@
          base.OnKeyDown(e);
      }
  
@@ -255,7 +263,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home
 +            && change.GetNewValue<WindowState>() == WindowState.Minimized)
 +        {
 +            // A minimised window is out of sight; a video must not keep playing behind it.
++            _wasMinimized = true;
 +            App.Services.GetRequiredService<IAppLifecycleService>().NotifyBackgrounded();
++        }
++        else if (change.Property == WindowStateProperty && _wasMinimized)
++        {
++            _wasMinimized = false;
++            App.Services.GetRequiredService<IAppLifecycleService>().NotifyForegrounded();
 +        }
 +    }
 +
@@ -383,17 +397,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates
                    x:DataType="models:HomeRowModel">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
 --- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-08 18:27:42.529613839 +1100
-@@ -29,6 +29,8 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-08 18:47:35.174281357 +1100
+@@ -29,6 +29,9 @@
          services.AddSdkClients();
  
          services.TryAddSingleton<IApplicationService, ApplicationService>();
 +        services.TryAddSingleton<IAppLifecycleService, AppLifecycleService>();
++        services.TryAddSingleton<IAudioFocusService, NullAudioFocusService>();
 +        services.TryAddSingleton<IScreenAwakeService, NullScreenAwakeService>();
          services.TryAddSingleton<ISettingsService, FileSettingsService>();
          services.TryAddSingleton<IDeviceInfo, DefaultDeviceInfo>();
          services.TryAddSingleton<IPlatformDefaults, DefaultPlatformDefaults>();
-@@ -49,6 +51,8 @@
+@@ -49,6 +52,8 @@
          services.AddSingleton<IImageUrlService, ImageUrlService>();
          services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
          services.AddSingleton<IBackdropService, BackdropService>();
@@ -404,8 +419,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionEx
          services.AddSingleton<IServerEventService, ServerEventService>();
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/AppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs
 --- ./src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	2026-12-08 18:27:36.985518408 +1100
-@@ -0,0 +1,15 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	2026-12-08 18:47:38.238270430 +1100
+@@ -0,0 +1,21 @@
 +using Jellyfin.Mvvm.Services;
 +
 +namespace Jellyfin.Avalonia.Services;
@@ -419,7 +434,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/AppLifecyc
 +    public event EventHandler? Backgrounded;
 +
 +    /// <inheritdoc />
++    public event EventHandler? Foregrounded;
++
++    /// <inheritdoc />
 +    public void NotifyBackgrounded() => Backgrounded?.Invoke(this, EventArgs.Empty);
++
++    /// <inheritdoc />
++    public void NotifyForegrounded() => Foregrounded?.Invoke(this, EventArgs.Empty);
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs
 --- ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
@@ -829,7 +850,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-08 18:27:05.411169396 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-08 18:49:05.114944640 +1100
 @@ -38,6 +38,48 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
@@ -1091,9 +1112,38 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  HorizontalAlignment="Right"
                  VerticalAlignment="Bottom"
                  Classes="accent"
+@@ -356,6 +445,28 @@
+                 </StackPanel>
+             </StackPanel>
+         </Border>
++
++        <!--  Finished  -->
++        <Border Width="420"
++                Margin="48"
++                HorizontalAlignment="Center"
++                VerticalAlignment="Center"
++                Classes="panel"
++                IsVisible="{Binding IsFinishedVisible}">
++            <StackPanel Spacing="16">
++                <TextBlock Classes="h2"
++                           Text="{x:Static strings:Strings.Player_Finished}" />
++                <StackPanel Orientation="Horizontal"
++                            Spacing="16">
++                    <Button Name="ReplayButton"
++                            Classes="accent"
++                            Command="{Binding ReplayCommand}"
++                            Content="{x:Static strings:Strings.Player_Replay}" />
++                    <Button Command="{Binding CloseCommand}"
++                            Content="{x:Static strings:Strings.Close}" />
++                </StackPanel>
++            </StackPanel>
++        </Border>
+ 
+         <!--  Errors  -->
+         <Border MaxWidth="560"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-08 18:28:10.864080447 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-08 18:53:52.349146442 +1100
 @@ -11,6 +11,7 @@
  using Jellyfin.Avalonia.Services;
  using Jellyfin.Mvvm.Playback;
@@ -1196,7 +1246,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      {
          if (e.PropertyName is nameof(PlayerViewModel.IsVideo) or nameof(PlayerViewModel.IsOverlayVisible) or nameof(PlayerViewModel.IsMenuOpen)
 -            or nameof(PlayerViewModel.IsNextUpVisible) or nameof(PlayerViewModel.HasPlaybackError))
-+            or nameof(PlayerViewModel.IsNextUpVisible) or nameof(PlayerViewModel.HasPlaybackError) or nameof(PlayerViewModel.IsPlaying))
++            or nameof(PlayerViewModel.IsNextUpVisible) or nameof(PlayerViewModel.IsFinishedVisible) or nameof(PlayerViewModel.HasPlaybackError) or nameof(PlayerViewModel.IsPlaying))
          {
              UpdateCursor();
          }
@@ -1212,7 +1262,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,6 +203,7 @@
+@@ -171,10 +203,14 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -1220,7 +1270,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  break;
              case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
                  Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-@@ -219,6 +252,27 @@
+                 break;
++            case nameof(PlayerViewModel.IsFinishedVisible) when _viewModel?.IsFinishedVisible == true:
++                Dispatcher.UIThread.Post(() => ReplayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
++                break;
+             case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
+                 Dispatcher.UIThread.Post(() => ErrorCloseButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
+                 break;
+@@ -219,6 +255,27 @@
      /// <summary>
      /// Platforms that render video behind the canvas need a transparent page and shell.
      /// </summary>
@@ -1248,7 +1305,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -256,6 +310,12 @@
+@@ -252,10 +309,19 @@
+     /// </summary>
+     private void UpdateCursor()
+     {
+-        var hide = _viewModel is { IsVideo: true, IsOverlayVisible: false, IsMenuOpen: false, IsNextUpVisible: false, HasPlaybackError: false };
++        var hide = _viewModel is { IsVideo: true, IsOverlayVisible: false, IsMenuOpen: false, IsNextUpVisible: false, IsFinishedVisible: false, HasPlaybackError: false };
          Cursor = hide ? _hiddenCursor ??= new Cursor(StandardCursorType.None) : null;
      }
  
@@ -1256,12 +1318,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    /// Keeps the phone's screen from timing out while a video is playing, and lets it sleep otherwise.
 +    /// </summary>
 +    private void UpdateScreenAwake()
-+        => _screenAwakeService.SetAwake(this.IsAttachedToVisualTree() && _viewModel is { IsVideo: true, IsPlaying: true });
++        => _screenAwakeService.SetAwake(
++            this.IsAttachedToVisualTree()
++            && _viewModel is { IsVideo: true }
++            && _viewModel.Manager.State is PlayerState.Playing or PlayerState.Buffering or PlayerState.Opening);
 +
      private void FocusMenu()
      {
          var first = MenuItems.GetVisualDescendants().OfType<Button>().FirstOrDefault();
-@@ -271,6 +331,19 @@
+@@ -271,14 +337,34 @@
          }
      }
  
@@ -1269,7 +1334,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    {
 +        // A finger that moves a few pixels is a drag, not a tap, so the controls would never appear. Show them
 +        // on touch down instead, the way every phone player does.
-+        if (_viewModel is null || e.Pointer.Type != PointerType.Touch || _viewModel.IsOverlayVisible || _viewModel.IsMenuOpen)
++        if (_viewModel is null || e.Pointer.Type != PointerType.Touch || _viewModel.IsOverlayVisible
++            || _viewModel.IsMenuOpen || _viewModel.IsFinishedVisible)
 +        {
 +            return;
 +        }
@@ -1280,8 +1346,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
      private void OnInputTapped(object? sender, TappedEventArgs e)
      {
-         if (_viewModel is null)
-@@ -279,6 +352,12 @@
+-        if (_viewModel is null)
++        if (_viewModel is null || _viewModel.IsFinishedVisible)
+         {
+             return;
          }
  
          _pausedBeforeClick = null;
@@ -1294,7 +1362,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (_viewModel.IsMenuOpen)
          {
              _viewModel.CloseMenuCommand.Execute(null);
-@@ -314,7 +393,30 @@
+@@ -300,6 +386,11 @@
+ 
+     private void OnInputDoubleTapped(object? sender, TappedEventArgs e)
+     {
++        if (_viewModel?.IsFinishedVisible == true)
++        {
++            return;
++        }
++
+         // The first click of a double click toggled playback, so put it back.
+         if (_pausedBeforeClick is { } paused && _viewModel?.Manager.Player is { } player)
+         {
+@@ -314,7 +405,30 @@
          }
  
          _pausedBeforeClick = null;
@@ -1326,7 +1406,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      }
  
      private void ToggleFullScreen()
-@@ -344,6 +446,12 @@
+@@ -344,6 +458,18 @@
              return;
          }
  
@@ -1336,10 +1416,25 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            return;
 +        }
 +
++        // The finished panel owns the keyboard; its buttons handle Space and Enter themselves.
++        if (vm.IsFinishedVisible)
++        {
++            return;
++        }
++
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -418,7 +526,5 @@
+@@ -369,7 +495,7 @@
+         }
+ 
+         // When the controls are hidden the remote controls playback directly, like the Android TV client.
+-        var controlsHidden = !vm.IsOverlayVisible && !vm.IsMenuOpen && !vm.IsNextUpVisible && !vm.HasPlaybackError;
++        var controlsHidden = !vm.IsOverlayVisible && !vm.IsMenuOpen && !vm.IsNextUpVisible && !vm.IsFinishedVisible && !vm.HasPlaybackError;
+         if (controlsHidden)
+         {
+             switch (e.Key)
+@@ -418,7 +544,5 @@
  
              e.Handled = true;
          }
@@ -1698,6 +1793,193 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.
                            ItemsSource="{Binding WatchedOptions}"
                            SelectedItem="{Binding WatchedIndicator}" />
              </Grid>
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs
+--- ./src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	2026-12-08 18:51:30.341446802 +1100
+@@ -0,0 +1,183 @@
++using Android.Content;
++using Android.Media;
++using AndroidX.Core.Content;
++using Jellyfin.Mvvm.Services;
++using AndroidApplication = Android.App.Application;
++using AndroidContext = Android.Content.Context;
++
++namespace Jellyfin.Avalonia.Android;
++
++/// <summary>
++/// Coordinates Android audio focus and reacts when the audio route becomes noisy.
++/// </summary>
++internal sealed class AndroidAudioFocusService : IAudioFocusService, IDisposable
++{
++#pragma warning disable CA2213 // The audio manager is a framework service proxy, not owned by the app.
++    private readonly AudioManager? _audioManager;
++#pragma warning restore CA2213
++    private readonly AndroidContext _context;
++    private readonly FocusListener _listener;
++    private readonly NoisyReceiver _noisyReceiver;
++    private bool _hasFocus;
++    private bool _noisyRegistered;
++    private bool _disposed;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="AndroidAudioFocusService"/> class.
++    /// </summary>
++    public AndroidAudioFocusService()
++    {
++        _context = AndroidApplication.Context;
++        _audioManager = _context.GetSystemService(AndroidContext.AudioService) as AudioManager;
++        _listener = new FocusListener(OnAudioFocusChange);
++        _noisyReceiver = new NoisyReceiver(OnBecomingNoisy);
++    }
++
++    /// <inheritdoc />
++    public event EventHandler<AudioFocusLostEventArgs>? FocusLost;
++
++    /// <inheritdoc />
++    public event EventHandler? FocusGained;
++
++    /// <inheritdoc />
++    public event EventHandler? BecomingNoisy;
++
++    /// <inheritdoc />
++    public void RequestFocus()
++    {
++        if (_audioManager is null || _hasFocus)
++        {
++            return;
++        }
++
++#pragma warning disable CA1422 // The legacy overload works on every supported API; the replacement only exists from API 26.
++        var result = _audioManager.RequestAudioFocus(_listener, global::Android.Media.Stream.Music, AudioFocus.Gain);
++#pragma warning restore CA1422
++        _hasFocus = result == AudioFocusRequest.Granted;
++        if (_hasFocus)
++        {
++            RegisterNoisyReceiver();
++        }
++    }
++
++    /// <inheritdoc />
++    public void AbandonFocus()
++    {
++        UnregisterNoisyReceiver();
++        if (_audioManager is null || !_hasFocus)
++        {
++            return;
++        }
++
++#pragma warning disable CA1422 // Matches the focus request made above.
++        _audioManager.AbandonAudioFocus(_listener);
++#pragma warning restore CA1422
++
++        _hasFocus = false;
++    }
++
++    /// <inheritdoc />
++    public void Dispose()
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        _disposed = true;
++        AbandonFocus();
++        _noisyReceiver.Dispose();
++        _listener.Dispose();
++    }
++
++    private void OnAudioFocusChange(AudioFocus focusChange)
++    {
++        switch (focusChange)
++        {
++            case AudioFocus.Gain:
++                _hasFocus = true;
++                FocusGained?.Invoke(this, EventArgs.Empty);
++                break;
++            case AudioFocus.Loss:
++                _hasFocus = false;
++                FocusLost?.Invoke(this, new AudioFocusLostEventArgs(AudioFocusLoss.Permanent));
++                break;
++            case AudioFocus.LossTransient:
++                _hasFocus = false;
++                FocusLost?.Invoke(this, new AudioFocusLostEventArgs(AudioFocusLoss.Transient));
++                break;
++            case AudioFocus.LossTransientCanDuck:
++                FocusLost?.Invoke(this, new AudioFocusLostEventArgs(AudioFocusLoss.TransientCanDuck));
++                break;
++        }
++    }
++
++    private void OnBecomingNoisy()
++    {
++        BecomingNoisy?.Invoke(this, EventArgs.Empty);
++    }
++
++    private void RegisterNoisyReceiver()
++    {
++        if (_noisyRegistered)
++        {
++            return;
++        }
++
++        ContextCompat.RegisterReceiver(
++            _context,
++            _noisyReceiver,
++            new IntentFilter(AudioManager.ActionAudioBecomingNoisy),
++            ContextCompat.ReceiverNotExported);
++        _noisyRegistered = true;
++    }
++
++    private void UnregisterNoisyReceiver()
++    {
++        if (!_noisyRegistered)
++        {
++            return;
++        }
++
++        try
++        {
++            _context.UnregisterReceiver(_noisyReceiver);
++        }
++        catch (Java.Lang.IllegalArgumentException)
++        {
++            // The receiver was already unregistered, which is what we wanted.
++        }
++
++        _noisyRegistered = false;
++    }
++
++    private sealed class FocusListener : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener
++    {
++        private readonly Action<AudioFocus> _onChange;
++
++        public FocusListener(Action<AudioFocus> onChange)
++        {
++            _onChange = onChange;
++        }
++
++        public void OnAudioFocusChange(AudioFocus focusChange)
++        {
++            _onChange(focusChange);
++        }
++    }
++
++    private sealed class NoisyReceiver : BroadcastReceiver
++    {
++        private readonly Action _onNoisy;
++
++        public NoisyReceiver(Action onNoisy)
++        {
++            _onNoisy = onNoisy;
++        }
++
++        public override void OnReceive(AndroidContext? context, Intent? intent)
++        {
++            _onNoisy();
++        }
++    }
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-08 18:27:05.411950501 +1100
@@ -1944,7 +2226,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidScre
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-08 18:27:50.649751144 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-08 18:47:41.996256974 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
  using Android.Content.PM;
@@ -1964,7 +2246,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
      Theme = "@style/JellyfinTheme",
      Icon = "@mipmap/ic_launcher",
      MainLauncher = true,
-@@ -19,4 +22,51 @@
+@@ -19,4 +22,62 @@
  [IntentFilter([ActionMain], Categories = [CategoryLauncher, CategoryLeanbackLauncher])]
  public class MainActivity : AvaloniaMainActivity
  {
@@ -1997,6 +2279,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
 +    }
 +
 +    /// <inheritdoc />
++    protected override void OnResume()
++    {
++        base.OnResume();
++
++        if (App.IsInitialized && App.Services.GetService(typeof(IAppLifecycleService)) is IAppLifecycleService lifecycle)
++        {
++            lifecycle.NotifyForegrounded();
++        }
++    }
++
++    /// <inheritdoc />
 +    public override void OnConfigurationChanged(Configuration newConfig)
 +    {
 +        base.OnConfigurationChanged(newConfig);
@@ -2018,13 +2311,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
  }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
 --- ./src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-08 18:27:42.536613958 +1100
-@@ -38,6 +38,8 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-08 18:47:35.182281329 +1100
+@@ -38,6 +38,9 @@
              services.AddSingleton<IDeviceInfo, AndroidDeviceInfo>();
              services.AddSingleton<IPlayerBackend, AndroidPlayerBackend>();
              services.AddSingleton<IVideoViewFactory, LibVlcVideoViewFactory>();
 +            services.AddSingleton<IFullScreenService, AndroidFullScreenService>();
 +            services.AddSingleton<IScreenAwakeService, AndroidScreenAwakeService>();
++            services.AddSingleton<IAudioFocusService, AndroidAudioFocusService>();
          };
  
          return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();
@@ -2380,80 +2674,345 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs /
  }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs
 --- ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-08 18:28:34.331441100 +1100
-@@ -39,6 +39,7 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-08 18:52:56.100051598 +1100
+@@ -39,6 +39,8 @@
      private readonly IPreferencesService _preferencesService;
      private readonly IPlayerBackend _backend;
      private readonly IApplicationService _applicationService;
 +    private readonly IAppLifecycleService _appLifecycleService;
++    private readonly IAudioFocusService _audioFocusService;
      private readonly ILogger<PlaybackManager> _logger;
  
      private CancellationTokenSource _sessionCancellation = new();
-@@ -122,6 +123,7 @@
+@@ -54,6 +56,10 @@
+     private string? _deviceId;
+     private PlaybackRequest? _initialSelection;
+     private string? _requestedMediaSourceId;
++    private bool _isBackgrounded;
++    private bool _resumeAfterAudioFocusGain;
++    private bool _isDucked;
++    private int _volumeBeforeDuck;
+ 
+     [ObservableProperty]
+     private IMediaPlayer? _player;
+@@ -122,6 +128,8 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="backend">The player backend.</param>
      /// <param name="applicationService">The application service.</param>
 +    /// <param name="appLifecycleService">The application lifecycle service.</param>
++    /// <param name="audioFocusService">The audio focus service.</param>
      /// <param name="logger">The logger.</param>
      public PlaybackManager(
          JellyfinApiClient apiClient,
-@@ -132,6 +134,7 @@
+@@ -132,6 +140,8 @@
          IPreferencesService preferencesService,
          IPlayerBackend backend,
          IApplicationService applicationService,
 +        IAppLifecycleService appLifecycleService,
++        IAudioFocusService audioFocusService,
          ILogger<PlaybackManager> logger)
      {
          _apiClient = apiClient;
-@@ -142,7 +145,9 @@
+@@ -142,7 +152,14 @@
          _preferencesService = preferencesService;
          _backend = backend;
          _applicationService = applicationService;
 +        _appLifecycleService = appLifecycleService;
++        _audioFocusService = audioFocusService;
          _logger = logger;
 +        _appLifecycleService.Backgrounded += OnApplicationBackgrounded;
++        _appLifecycleService.Foregrounded += OnApplicationForegrounded;
++        _audioFocusService.FocusLost += OnAudioFocusLost;
++        _audioFocusService.FocusGained += OnAudioFocusGained;
++        _audioFocusService.BecomingNoisy += OnAudioBecomingNoisy;
      }
  
      /// <summary>
-@@ -577,6 +582,7 @@
+@@ -151,11 +168,16 @@
+     public event EventHandler? NextUpRequested;
+ 
+     /// <summary>
+-    /// Raised when the queue finished or playback was stopped.
++    /// Raised when playback was stopped before the queue finished.
+     /// </summary>
+     public event EventHandler? PlaybackFinished;
+ 
+     /// <summary>
++    /// Raised when the last item in the queue ended on its own.
++    /// </summary>
++    public event EventHandler? PlaybackCompleted;
++
++    /// <summary>
+     /// Gets a value indicating whether there is a next item.
+     /// </summary>
+     public bool HasNext => CurrentIndex >= 0 && CurrentIndex < Queue.Count - 1;
+@@ -363,6 +385,12 @@
+     }
+ 
+     /// <summary>
++    /// Play the current item again from the beginning.
++    /// </summary>
++    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
++    public Task ReplayAsync() => PlayIndexAsync(CurrentIndex);
++
++    /// <summary>
+     /// Play the previous item, or restart the current item when past the first seconds.
+     /// </summary>
+     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+@@ -394,6 +422,8 @@
+         MaxBitrateOverride = null;
+         ErrorMessage = null;
+         State = PlayerState.Idle;
++        RestoreDuckedVolume();
++        _audioFocusService.AbandonFocus();
+         PlaybackFinished?.Invoke(this, EventArgs.Empty);
+     }
+ 
+@@ -409,6 +439,9 @@
+ 
+         if (Player.State == PlayerState.Playing)
+         {
++            _resumeAfterAudioFocusGain = false;
++            RestoreDuckedVolume();
++            _audioFocusService.AbandonFocus();
+             Player.Pause();
+         }
+         else
+@@ -428,6 +461,7 @@
+             return;
+         }
+ 
++        _isDucked = false;
+         Player.Volume = Math.Clamp(volume, 0, 100);
+         ReportProgressAsync().SafeFireAndForget();
+     }
+@@ -443,6 +477,7 @@
+             return;
+         }
+ 
++        RestoreDuckedVolume();
+         Player.IsMuted = isMuted;
+         ReportProgressAsync().SafeFireAndForget();
+     }
+@@ -577,6 +612,12 @@
          }
  
          _disposed = true;
 +        _appLifecycleService.Backgrounded -= OnApplicationBackgrounded;
++        _appLifecycleService.Foregrounded -= OnApplicationForegrounded;
++        _audioFocusService.FocusLost -= OnAudioFocusLost;
++        _audioFocusService.FocusGained -= OnAudioFocusGained;
++        _audioFocusService.BecomingNoisy -= OnAudioBecomingNoisy;
++        _audioFocusService.AbandonFocus();
          _sessionCancellation.Cancel();
          _sessionCancellation.Dispose();
          _loadCancellation?.Cancel();
-@@ -585,6 +591,26 @@
+@@ -585,6 +626,121 @@
          DetachPlayer();
      }
  
 +    private void OnApplicationBackgrounded(object? sender, EventArgs e)
 +    {
-+        if (_applicationService.IsUiThread())
++        RunOnUiThread(() =>
 +        {
-+            PauseForBackground();
-+            return;
-+        }
-+
-+        // The player lives on the UI thread; the platform may notify from a lifecycle callback elsewhere.
-+        _applicationService.Post(PauseForBackground);
++            _isBackgrounded = true;
++            _resumeAfterAudioFocusGain = false;
++            RestoreDuckedVolume();
++            _audioFocusService.AbandonFocus();
++            PausePlayback();
++        });
 +    }
 +
-+    private void PauseForBackground()
++    private void OnApplicationForegrounded(object? sender, EventArgs e)
 +    {
-+        if (IsVideo && Player is { State: PlayerState.Playing or PlayerState.Buffering or PlayerState.Opening } player)
++        RunOnUiThread(() => _isBackgrounded = false);
++    }
++
++    private void PausePlayback()
++    {
++        if (Player is { State: PlayerState.Playing or PlayerState.Buffering or PlayerState.Opening } player)
 +        {
 +            player.Pause();
 +        }
 +    }
 +
++    private void OnAudioFocusLost(object? sender, AudioFocusLostEventArgs e)
++    {
++        RunOnUiThread(() => HandleAudioFocusLost(e.Loss));
++    }
++
++    private void HandleAudioFocusLost(AudioFocusLoss loss)
++    {
++        switch (loss)
++        {
++            case AudioFocusLoss.TransientCanDuck:
++                DuckVolume();
++                break;
++            case AudioFocusLoss.Transient:
++                _resumeAfterAudioFocusGain = !_isBackgrounded && Player?.State == PlayerState.Playing;
++                RestoreDuckedVolume();
++                PausePlayback();
++                break;
++            default:
++                _resumeAfterAudioFocusGain = false;
++                RestoreDuckedVolume();
++                PausePlayback();
++                break;
++        }
++    }
++
++    private void OnAudioFocusGained(object? sender, EventArgs e)
++    {
++        RunOnUiThread(() =>
++        {
++            RestoreDuckedVolume();
++            if (_resumeAfterAudioFocusGain && !_isBackgrounded && Player is { State: PlayerState.Paused } player)
++            {
++                _resumeAfterAudioFocusGain = false;
++                player.Play();
++                return;
++            }
++
++            _resumeAfterAudioFocusGain = false;
++        });
++    }
++
++    private void OnAudioBecomingNoisy(object? sender, EventArgs e)
++    {
++        RunOnUiThread(() =>
++        {
++            _resumeAfterAudioFocusGain = false;
++            _audioFocusService.AbandonFocus();
++            RestoreDuckedVolume();
++            PausePlayback();
++        });
++    }
++
++    private void DuckVolume()
++    {
++        if (_isDucked || Player is not { State: PlayerState.Playing } player)
++        {
++            return;
++        }
++
++        _volumeBeforeDuck = player.Volume;
++        _isDucked = true;
++        player.Volume = Math.Max(1, player.Volume / 4);
++    }
++
++    private void RestoreDuckedVolume()
++    {
++        if (!_isDucked)
++        {
++            return;
++        }
++
++        _isDucked = false;
++        if (Player is { } player)
++        {
++            player.Volume = _volumeBeforeDuck;
++        }
++    }
++
++    private void RunOnUiThread(Action action)
++    {
++        if (_applicationService.IsUiThread())
++        {
++            action();
++            return;
++        }
++
++        // The player lives on the UI thread; the platform may notify from a lifecycle callback elsewhere.
++        _applicationService.Post(action);
++    }
++
      private string DeviceId => _deviceId ?? string.Empty;
  
      private PlaybackPreferences GetEffectivePreferences()
+@@ -973,6 +1129,18 @@
+                 Duration = Player.Duration;
+             }
+ 
++            if (State == PlayerState.Playing)
++            {
++                if (_isBackgrounded)
++                {
++                    // The pause request made while the stream was still opening can be ignored by the backend.
++                    Player!.Pause();
++                    return;
++                }
++
++                _audioFocusService.RequestFocus();
++            }
++
+             switch (State)
+             {
+                 case PlayerState.Playing when !_startReported:
+@@ -1045,7 +1213,8 @@
+ 
+         if (!HasNext)
+         {
+-            PlaybackFinished?.Invoke(this, EventArgs.Empty);
++            _audioFocusService.AbandonFocus();
++            PlaybackCompleted?.Invoke(this, EventArgs.Empty);
+             return;
+         }
+ 
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs
+--- ./src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs	2026-12-08 18:47:26.260312912 +1100
+@@ -0,0 +1,22 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Why audio focus was lost.
++/// </summary>
++public enum AudioFocusLoss
++{
++    /// <summary>
++    /// Another application took audio focus for good.
++    /// </summary>
++    Permanent = 0,
++
++    /// <summary>
++    /// Audio focus was taken temporarily, for example by a phone call.
++    /// </summary>
++    Transient = 1,
++
++    /// <summary>
++    /// Audio focus was taken temporarily and playback may keep going quietly.
++    /// </summary>
++    TransientCanDuck = 2
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs
+--- ./src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs	2026-12-08 18:47:26.267312887 +1100
+@@ -0,0 +1,21 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Describes an audio focus loss.
++/// </summary>
++public sealed class AudioFocusLostEventArgs : EventArgs
++{
++    /// <summary>
++    /// Initializes a new instance of the <see cref="AudioFocusLostEventArgs"/> class.
++    /// </summary>
++    /// <param name="loss">The kind of focus loss.</param>
++    public AudioFocusLostEventArgs(AudioFocusLoss loss)
++    {
++        Loss = loss;
++    }
++
++    /// <summary>
++    /// Gets the kind of focus loss.
++    /// </summary>
++    public AudioFocusLoss Loss { get; }
++}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs
 --- ./src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	2026-12-08 18:27:36.978518286 +1100
-@@ -0,0 +1,18 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	2026-12-08 18:47:38.231270456 +1100
+@@ -0,0 +1,28 @@
 +namespace Jellyfin.Mvvm.Services;
 +
 +/// <summary>
@@ -2468,9 +3027,55 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAppLifecycleS
 +    event EventHandler? Backgrounded;
 +
 +    /// <summary>
++    /// Raised when the application is visible again.
++    /// </summary>
++    event EventHandler? Foregrounded;
++
++    /// <summary>
 +    /// Notifies the application that it went to the background.
 +    /// </summary>
 +    void NotifyBackgrounded();
++
++    /// <summary>
++    /// Notifies the application that it is visible again.
++    /// </summary>
++    void NotifyForegrounded();
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs
+--- ./src/Jellyfin.Mvvm/Services/IAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs	2026-12-08 18:47:26.273312866 +1100
+@@ -0,0 +1,32 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Coordinates audio focus with the platform so other applications can take over cleanly.
++/// </summary>
++public interface IAudioFocusService
++{
++    /// <summary>
++    /// Raised when another application takes audio focus.
++    /// </summary>
++    event EventHandler<AudioFocusLostEventArgs>? FocusLost;
++
++    /// <summary>
++    /// Raised when audio focus is available again.
++    /// </summary>
++    event EventHandler? FocusGained;
++
++    /// <summary>
++    /// Raised when the audio route became noisy, for example when headphones were unplugged.
++    /// </summary>
++    event EventHandler? BecomingNoisy;
++
++    /// <summary>
++    /// Asks the platform for audio focus.
++    /// </summary>
++    void RequestFocus();
++
++    /// <summary>
++    /// Releases the platform audio focus.
++    /// </summary>
++    void AbandonFocus();
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
 --- ./src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
@@ -2551,6 +3156,48 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.
 +    /// <param name="cancellationToken">The cancellation token.</param>
 +    /// <returns>The requests.</returns>
 +    ValueTask<IReadOnlyList<SeerrRequestItem>> GetRequestsAsync(CancellationToken cancellationToken);
++}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
+--- ./src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	2026-12-08 18:47:26.280312842 +1100
+@@ -0,0 +1,38 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// The audio focus implementation for platforms that hand audio between applications themselves.
++/// </summary>
++public sealed class NullAudioFocusService : IAudioFocusService
++{
++    /// <inheritdoc />
++    public event EventHandler<AudioFocusLostEventArgs>? FocusLost
++    {
++        add { }
++        remove { }
++    }
++
++    /// <inheritdoc />
++    public event EventHandler? FocusGained
++    {
++        add { }
++        remove { }
++    }
++
++    /// <inheritdoc />
++    public event EventHandler? BecomingNoisy
++    {
++        add { }
++        remove { }
++    }
++
++    /// <inheritdoc />
++    public void RequestFocus()
++    {
++    }
++
++    /// <inheritdoc />
++    public void AbandonFocus()
++    {
++    }
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
 --- ./src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
@@ -2905,7 +3552,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-08 18:27:05.412862418 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-08 18:48:52.613993327 +1100
 @@ -381,9 +381,42 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
@@ -2948,6 +3595,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
 +  </data>
    <data name="Player_Next" xml:space="preserve">
      <value>Next</value>
+   </data>
+@@ -435,6 +468,12 @@
+   <data name="Player_PlayNow" xml:space="preserve">
+     <value>Play now</value>
+   </data>
++  <data name="Player_Finished" xml:space="preserve">
++    <value>Finished</value>
++  </data>
++  <data name="Player_Replay" xml:space="preserve">
++    <value>Replay</value>
++  </data>
+   <data name="Player_StartingIn" xml:space="preserve">
+     <value>Starting in {0}</value>
    </data>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
@@ -3102,7 +3762,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
          if (CurrentPage is not SearchViewModel)
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-08 18:30:41.992038096 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-08 18:52:00.241037952 +1100
 @@ -1,5 +1,6 @@
  using System.ComponentModel;
  using System.Globalization;
@@ -3225,15 +3885,26 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -124,6 +220,7 @@
+@@ -106,6 +202,9 @@
+     private bool _nextUpShowsImage;
+ 
+     [ObservableProperty]
++    private bool _isFinishedVisible;
++
++    [ObservableProperty]
+     private string? _playbackInfoText;
+ 
+     [ObservableProperty]
+@@ -124,6 +223,8 @@
      private ZoomMode _zoomMode;
  
      private int _nextUpRemaining;
 +    private bool _nextUpFromSegment;
++    private MediaSegmentDto? _dismissedNextUpSegment;
      private bool _isSeeking;
      private DateTime _seekPreviewUntil;
  
-@@ -136,19 +233,22 @@
+@@ -136,24 +237,28 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="imageUrlService">The image url service.</param>
      /// <param name="backdropService">The backdrop service.</param>
@@ -3257,7 +3928,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          _zoomMode = preferencesService.Playback.ZoomMode;
  
          Manager.PropertyChanged += OnManagerPropertyChanged;
-@@ -285,6 +385,15 @@
+         Manager.NextUpRequested += OnNextUpRequested;
+         Manager.PlaybackFinished += OnPlaybackFinished;
++        Manager.PlaybackCompleted += OnPlaybackCompleted;
+ 
+         _overlayTimer = new Timer(_ => ApplicationService.Post(CheckOverlayTimeout), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+ 
+@@ -285,6 +390,15 @@
      }
  
      /// <summary>
@@ -3273,7 +3950,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      /// Seek while the controls are hidden, showing only a small progress indicator.
      /// </summary>
      /// <param name="forward">Whether to seek forward.</param>
-@@ -310,7 +419,8 @@
+@@ -310,7 +424,8 @@
      public void BeginSeek()
      {
          _isSeeking = true;
@@ -3283,7 +3960,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -371,10 +481,32 @@
+@@ -330,6 +445,7 @@
+         Manager.PropertyChanged -= OnManagerPropertyChanged;
+         Manager.NextUpRequested -= OnNextUpRequested;
+         Manager.PlaybackFinished -= OnPlaybackFinished;
++        Manager.PlaybackCompleted -= OnPlaybackCompleted;
+     }
+ 
+     /// <inheritdoc />
+@@ -371,10 +487,32 @@
  
      partial void OnPositionSecondsChanged(double value)
      {
@@ -3316,7 +4001,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      partial void OnDurationSecondsChanged(double value)
      {
          DurationText = Formatting.FormatDuration(TimeSpan.FromSeconds(value));
-@@ -397,11 +529,9 @@
+@@ -397,11 +535,9 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -3330,7 +4015,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.Position):
                  if (!_isSeeking)
-@@ -412,6 +542,7 @@
+@@ -412,6 +548,7 @@
                  break;
              case nameof(PlaybackManager.Duration):
                  DurationSeconds = Manager.Duration.TotalSeconds;
@@ -3338,16 +4023,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.AudioStreams) or nameof(PlaybackManager.AudioStreamIndex):
                  UpdateAudioOptions();
-@@ -438,7 +569,7 @@
+@@ -438,7 +575,9 @@
      private void UpdateItem()
      {
          var item = Manager.CurrentItem;
 -        IsNextUpVisible = false;
 +        HideNextUp();
++        _dismissedNextUpSegment = null;
++        IsFinishedVisible = false;
          if (item is null)
          {
              return;
-@@ -464,9 +595,45 @@
+@@ -464,9 +603,45 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -3375,8 +4062,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        {
 +            // Details are a nicety; playback must not fail because they could not be loaded.
 +        }
-     }
- 
++    }
++
 +    private void LoadChapters(BaseItemDto item)
 +    {
 +        Chapters = item.Chapters is { Count: > 0 } chapters
@@ -3386,33 +4073,40 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
-+    }
-+
+     }
+ 
 +    private static int ReadInt(JsonElement element, string name)
 +        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
 +
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -513,7 +680,11 @@
+@@ -513,7 +688,18 @@
      private void UpdateSegment()
      {
          var segment = Manager.CurrentSegment;
 -        IsSkipSegmentVisible = segment is not null;
++        if (segment is null)
++        {
++            _dismissedNextUpSegment = null;
++        }
++
 +        var atEnd = IsSegmentAtEnd(segment);
++        var canShowNextUp = Manager.HasNext && _preferencesService.Playback.NextUpBehavior != NextUpBehavior.Disabled;
 +
 +        // A skip that only reaches the end of the item has nothing to seek to; the next-up panel takes its
-+        // place instead. Without a next item the button stays, and pressing it ends playback.
-+        IsSkipSegmentVisible = segment is not null && (!atEnd || !Manager.HasNext);
++        // place instead. Without a next item, or with next-up disabled, the button stays and skipping ends
++        // playback or advances to the next item.
++        IsSkipSegmentVisible = segment is not null && (!atEnd || !canShowNextUp);
          SkipSegmentText = segment?.Type switch
          {
              MediaSegmentDto_Type.Intro => Strings.Strings.Player_SkipIntro,
-@@ -523,8 +694,23 @@
+@@ -523,8 +709,23 @@
              MediaSegmentDto_Type.Commercial => Strings.Strings.Player_SkipCommercial,
              _ => Strings.Strings.Player_SkipSegment
          };
 +
-+        if (atEnd && Manager.HasNext && !IsNextUpVisible)
++        if (atEnd && canShowNextUp && !IsNextUpVisible && !ReferenceEquals(_dismissedNextUpSegment, segment))
 +        {
 +            // Do not replace the countdown panel the end of the item just opened with the manual one.
 +            ShowNextUp(startCountdown: false, fromSegment: true);
@@ -3431,7 +4125,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdatePlaybackInfo()
      {
          var source = Manager.CurrentMediaSource;
-@@ -614,6 +800,9 @@
+@@ -614,6 +815,9 @@
      }
  
      private void OnNextUpRequested(object? sender, EventArgs e)
@@ -3441,7 +4135,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      {
          var next = Manager.NextItem;
          if (next is null)
-@@ -621,6 +810,7 @@
+@@ -621,6 +825,7 @@
              return;
          }
  
@@ -3449,7 +4143,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          var behavior = _preferencesService.Playback.NextUpBehavior;
          NextUpTitle = next.SeriesName ?? next.Name;
          NextUpSubtitle = Formatting.FormatEpisodeTitle(next);
-@@ -630,15 +820,24 @@
+@@ -630,15 +835,24 @@
          NextUpImageBlurHash = nextUpImage?.BlurHash;
          IsNextUpVisible = true;
  
@@ -3476,7 +4170,31 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void OnNextUpTick()
      {
          if (!IsNextUpVisible)
-@@ -671,66 +870,149 @@
+@@ -668,69 +882,184 @@
+         }
+     }
+ 
++    private void OnPlaybackCompleted(object? sender, EventArgs e)
++    {
++        if (_isClosing)
++        {
++            return;
++        }
++
++        ApplicationService.Post(() =>
++        {
++            if (_isClosing)
++            {
++                return;
++            }
++
++            HideNextUp();
++            IsOverlayVisible = false;
++            IsSeekPreviewVisible = false;
++            IsFinishedVisible = true;
++        });
++    }
++
      [RelayCommand]
      private void TogglePlayPause()
      {
@@ -3572,6 +4290,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      [RelayCommand]
++    private async Task ReplayAsync()
++    {
++        IsFinishedVisible = false;
++        NotifyInteraction();
++        await Manager.ReplayAsync().ConfigureAwait(true);
++    }
++
++    [RelayCommand]
      private async Task PreviousAsync()
      {
 -        ReportActivity();
@@ -3587,10 +4313,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        if (IsSegmentAtEnd(segment))
 +        {
 +            // Seeking to the end would only be clamped to the last second, so the segment never finishes
-+            // and the button appears to do nothing. Advance to the next item instead.
++            // and the button appears to do nothing. Advance to the next item, or finish playback.
 +            if (Manager.HasNext)
 +            {
-+                ShowNextUp(startCountdown: false, fromSegment: true);
++                Manager.NextAsync().SafeFireAndForget();
 +            }
 +            else
 +            {
@@ -3621,8 +4347,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 -        IsNextUpVisible = false;
 +        if (_nextUpFromSegment)
 +        {
-+            // The panel replaced the skip button, not the end of the item; dismissing it leaves the video playing.
++            // The panel replaced the skip button, not the end of the item; dismissing it leaves the video
++            // playing and puts the skip button back.
 +            HideNextUp();
++            _dismissedNextUpSegment = Manager.CurrentSegment;
++            IsSkipSegmentVisible = Manager.CurrentSegment is not null;
 +            return;
 +        }
 +
@@ -3638,7 +4367,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +1029,7 @@
+@@ -747,7 +1076,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -3647,7 +4376,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -770,7 +1052,7 @@
+@@ -770,7 +1099,7 @@
      [RelayCommand]
      private void CycleZoom()
      {
