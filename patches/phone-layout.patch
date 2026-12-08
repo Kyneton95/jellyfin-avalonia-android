@@ -851,7 +851,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-09 01:09:40.341475576 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-09 01:19:03.830646538 +1100
 @@ -38,6 +38,119 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
@@ -1184,7 +1184,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  HorizontalAlignment="Right"
                  VerticalAlignment="Bottom"
                  Classes="accent"
-@@ -317,17 +477,17 @@
+@@ -317,17 +477,18 @@
              </DockPanel>
          </Border>
  
@@ -1201,6 +1201,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  IsVisible="{Binding IsNextUpVisible}">
 -            <StackPanel Spacing="16">
 +            <Border Name="NextUpChrome"
++                    Background="{DynamicResource SurfaceRaisedBrush}"
 +                    Classes="panel">
 +                <StackPanel Name="NextUpContent">
                  <TextBlock Classes="caption"
@@ -1210,7 +1211,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                          ClipToBounds="True"
                          CornerRadius="{DynamicResource RadiusDefault}"
                          IsVisible="{Binding NextUpShowsImage}">
-@@ -338,21 +498,78 @@
+@@ -338,21 +499,80 @@
                      </Panel>
                  </Border>
                  <TextBlock Classes="h3"
@@ -1257,6 +1258,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
 +        <!--  Finished  -->
 +        <Border Name="FinishedPanel"
++                Background="{DynamicResource SurfaceRaisedBrush}"
 +                Classes="panel"
 +                IsVisible="{Binding IsFinishedVisible}">
 +            <StackPanel Spacing="16">
@@ -1276,6 +1278,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
 +        <!--  Interrupted stream  -->
 +        <Border Name="InterruptedPanel"
++                Background="{DynamicResource SurfaceRaisedBrush}"
 +                Classes="panel"
 +                IsVisible="{Binding IsInterruptedVisible}">
 +            <StackPanel Spacing="16">
@@ -1299,7 +1302,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +578,7 @@
+@@ -361,6 +581,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"

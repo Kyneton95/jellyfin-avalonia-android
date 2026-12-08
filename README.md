@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.25 |
+| Version name | 0.1.26 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Player prompt legibility (0.1.26): the up-next, Finished and interrupted panels use an opaque raised surface, so the bright and dark parts of the video behind no longer show through as a two-tone shape.
 - Player robustness (0.1.25): the up-next prompt is one large bottom-right button whose whole surface plays the next item, and phones now use the compact layout in landscape too, so the panel, thumbnail and text fit; a stream that ends well before the item's duration offers a retry from the last position instead of being treated as finished; Back/Close stops playback immediately and reports the stop in the background; audio focus is requested before starting or resuming and a refused request stays paused; the next-up countdown pauses while the app is away; quality/track reloads and interrupted-stream retries keep the exact position; drag seeks no longer double-fire or snap back; and a pending Next/Previous cannot act on a replaced queue.
 - Player panel and fullscreen (0.1.24): the up-next and finished panels no longer have a fixed 420 dp width, so they fit a phone in landscape, wrap their text and stay above the video controls so their buttons are clickable. Fullscreen is applied again after the window gains focus and once more after layout, with the fullscreen window flag as a fallback, so the status bar no longer occasionally stays visible when a video starts.
 - Player lifecycle (0.1.23): Android audio focus is coordinated with the rest of the phone, so calls and other apps pause playback, transient interruptions duck or resume it, and unplugging headphones pauses it; all playback pauses when the app is minimised; the display stays awake while a video is buffering as well as playing; and the end of the queue shows a Finished panel with Replay and Close instead of dropping straight back to the library. The end-of-item credits panel respects the "Next up" setting, and cancelling it puts the skip button back.
