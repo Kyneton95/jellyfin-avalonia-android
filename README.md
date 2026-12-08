@@ -23,11 +23,11 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | | |
 |---|---|
 | Upstream commit | `b05d0d82dd63b4d94eda08df4b2432424cabf4ae` (2026-11-25) |
-| Source changes | none — built from upstream as-is |
+| Source changes | Local patch set (phone layout, player, Seerr) — see below |
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.0 |
+| Version name | 0.1.22 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Backgrounding and the screen (0.1.22): a playing video pauses when the app is minimised or the phone returns to the home screen, and the display is held awake while a video plays so the inactivity timeout cannot dim it. A credits segment that ends at the end of the item now opens the up-next panel instead of leaving a skip button that could only seek to the last second; with no next item, skipping ends playback.
 - The shell no longer scales the whole interface down to 55 % on narrow viewports. That downscale exists for TVs (a 960x540 TV reporting 960x540 dp); on a phone it made every label and tap target tiny. Phones now render at 100 % with phone margins.
 - The `compact` layout class actually applies: Avalonia type selectors match the exact type, so the existing `UserControl.compact ...` rule never matched `MainView`. With that fixed, phones hide the browse headers and give the rows and grids the full width.
 - Toolbar fits: 56 dp tall, 12 dp margins, 32 dp avatar, smaller buttons; the in-app clock no longer clips off the right edge.
