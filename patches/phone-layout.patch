@@ -851,8 +851,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-09 01:19:03.830646538 +1100
-@@ -38,6 +38,119 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-09 01:31:02.918978678 +1100
+@@ -38,6 +38,127 @@
              <Setter Property="Width" Value="40" />
              <Setter Property="Height" Value="40" />
          </Style>
@@ -898,11 +898,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Width" Value="30" />
 +            <Setter Property="Height" Value="30" />
 +        </Style>
++        <!--  The shared Button theme is a pill with a focus fill; the prompt is a normal rounded rectangle.  -->
 +        <Style Selector="Button#NextUpPanel">
 +            <Setter Property="Background" Value="Transparent" />
 +            <Setter Property="BorderThickness" Value="0" />
 +            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
 +            <Setter Property="Padding" Value="0" />
++            <Setter Property="CornerRadius" Value="{StaticResource RadiusDefault}" />
++            <Setter Property="RenderTransform" Value="none" />
 +            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
 +            <Setter Property="VerticalContentAlignment" Value="Stretch" />
 +            <Setter Property="HorizontalAlignment" Value="Right" />
@@ -911,6 +914,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="ZIndex" Value="20" />
 +            <Setter Property="MinWidth" Value="320" />
 +            <Setter Property="MaxWidth" Value="420" />
++        </Style>
++        <Style Selector="Button#NextUpPanel:pointerover, Button#NextUpPanel:focus-visible, Button#NextUpPanel:pressed">
++            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
 +        </Style>
 +        <Style Selector=".compact Button#NextUpPanel">
 +            <Setter Property="HorizontalAlignment" Value="Right" />
@@ -972,7 +980,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      </controls:PageView.Styles>
  
      <Grid>
-@@ -86,15 +199,15 @@
+@@ -86,15 +207,15 @@
  
          <!--  Controls overlay  -->
          <Panel Name="Overlay"
@@ -991,7 +999,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <Button Grid.Column="0"
                          Margin="0,0,16,0"
                          VerticalAlignment="Top"
-@@ -121,67 +234,9 @@
+@@ -121,67 +242,9 @@
                                 Text="{Binding Subtitle}"
                                 TextTrimming="CharacterEllipsis" />
                  </StackPanel>
@@ -1062,7 +1070,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                                  Orientation="Horizontal"
                                  Spacing="4">
                          <Button Classes="icon player"
-@@ -231,6 +286,110 @@
+@@ -231,6 +294,110 @@
                                                Symbol="FullScreenMaximize" />
                          </Button>
                      </StackPanel>
@@ -1173,7 +1181,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Grid>
              </StackPanel>
          </Panel>
-@@ -257,8 +416,9 @@
+@@ -257,8 +424,9 @@
          </StackPanel>
  
          <!--  Skip intro / credits  -->
@@ -1184,7 +1192,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  HorizontalAlignment="Right"
                  VerticalAlignment="Bottom"
                  Classes="accent"
-@@ -317,17 +477,18 @@
+@@ -317,17 +485,18 @@
              </DockPanel>
          </Border>
  
@@ -1211,7 +1219,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                          ClipToBounds="True"
                          CornerRadius="{DynamicResource RadiusDefault}"
                          IsVisible="{Binding NextUpShowsImage}">
-@@ -338,21 +499,80 @@
+@@ -338,21 +507,80 @@
                      </Panel>
                  </Border>
                  <TextBlock Classes="h3"
@@ -1302,7 +1310,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +581,7 @@
+@@ -361,6 +589,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
