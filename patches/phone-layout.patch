@@ -1,6 +1,6 @@
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/App.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs
---- ./src/Jellyfin.Avalonia/App.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-08 18:32:59.531185002 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-16 14:26:48.469696096 +1100
 @@ -35,6 +35,11 @@
      /// </summary>
      public static IServiceProvider Services => _services ?? throw new InvalidOperationException("The application is not initialized");
@@ -13,8 +13,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/App.axaml.cs /home/
      /// <inheritdoc />
      public override void Initialize()
      {
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs
---- ./src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-11-26 09:19:11.000000000 +1100
+@@ -54,6 +59,7 @@
+         Services.GetRequiredService<RemoteControlService>().Start();
+         Services.GetRequiredService<IServerEventService>().Start();
+         ComboBoxFocusBehavior.Register();
++        ScrollAxisLockBehavior.Register();
+ 
+         switch (ApplicationLifetime)
+         {
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-12-16 13:25:22.818164342 +1100
 @@ -77,14 +77,20 @@
          if (sender is Button button && e.NavigationMethod is NavigationMethod.Directional or NavigationMethod.Tab)
@@ -41,8 +49,233 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Behaviors/CardBehav
  
      private static void Focus(object? sender)
      {
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
---- ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	2026-12-16 14:27:36.745348566 +1100
+@@ -0,0 +1,221 @@
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Controls.Presenters;
++using Avalonia.Controls.Primitives;
++using Avalonia.Input;
++using Avalonia.Input.GestureRecognizers;
++
++namespace Jellyfin.Avalonia.Behaviors;
++
++/// <summary>
++/// Replaces Avalonia's default scroll gesture recognizer on scroll viewers with an axis-locked variant.
++/// </summary>
++/// <remarks>
++/// Stock <see cref="ScrollGestureRecognizer"/> starts scrolling as soon as pointer movement along an enabled axis
++/// exceeds 5 dp, without checking whether the gesture is predominantly along that axis. Inside a vertical page
++/// containing horizontal carousels (such as Home), a slightly curved vertical thumb swipe drifts 5 dp horizontally
++/// and gets captured by the inner horizontal carousel, stopping vertical scrolling mid-gesture.
++/// </remarks>
++public static class ScrollAxisLockBehavior
++{
++    /// <summary>
++    /// Applies axis-locked touch scrolling to every <see cref="ScrollViewer"/>.
++    /// </summary>
++    public static void Register()
++    {
++        TemplatedControl.TemplateAppliedEvent.AddClassHandler<ScrollViewer>(OnTemplateApplied);
++    }
++
++    private static void OnTemplateApplied(ScrollViewer scrollViewer, TemplateAppliedEventArgs e)
++    {
++        if (e.NameScope.Find<ScrollContentPresenter>("PART_ContentPresenter") is not { } presenter)
++        {
++            return;
++        }
++
++        ScrollGestureRecognizer? existing = null;
++        foreach (var candidate in presenter.GestureRecognizers)
++        {
++            if (candidate is AxisLockedScrollGestureRecognizer)
++            {
++                return;
++            }
++
++            if (candidate is ScrollGestureRecognizer stock)
++            {
++                existing = stock;
++                break;
++            }
++        }
++
++        if (existing is null)
++        {
++            return;
++        }
++
++        presenter.GestureRecognizers.Remove(existing);
++
++        var recognizer = new AxisLockedScrollGestureRecognizer(scrollViewer, presenter);
++        presenter.GestureRecognizers.Add(recognizer);
++    }
++
++    private sealed class AxisLockedScrollGestureRecognizer : ScrollGestureRecognizer
++    {
++        // Wait for 8 dp of motion before deciding horizontal vs vertical so tiny initial finger wobble does not lock the wrong axis.
++        private const double AxisLockDistance = 8;
++
++        // Horizontal carousels require a clearly horizontal swipe (dx > 1.2 * dy) so vertical thumb arcs never get hijacked.
++        private const double HorizontalLockRatio = 1.2;
++
++        // Vertical pages accept generous thumb arcs while rejecting clearly horizontal swipes (e.g. pulling past a row's left edge).
++        private const double VerticalLockRatio = 0.85;
++
++        private readonly ScrollViewer _scrollViewer;
++        private readonly ScrollContentPresenter _presenter;
++        private IPointer? _trackedPointer;
++        private Point _startPoint;
++        private AxisDecision _decision;
++
++        public AxisLockedScrollGestureRecognizer(ScrollViewer scrollViewer, ScrollContentPresenter presenter)
++        {
++            _scrollViewer = scrollViewer;
++            _presenter = presenter;
++
++            SyncAll();
++            _presenter.PropertyChanged += OnPresenterPropertyChanged;
++            _scrollViewer.PropertyChanged += OnScrollViewerPropertyChanged;
++        }
++
++        private enum AxisDecision
++        {
++            Undecided,
++            Accepted,
++            Rejected
++        }
++
++        protected override void PointerPressed(PointerPressedEventArgs e)
++        {
++            if (e.Pointer.Type is PointerType.Touch or PointerType.Pen
++                && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
++            {
++                _trackedPointer = e.Pointer;
++                _startPoint = e.GetPosition(null);
++                _decision = AxisDecision.Undecided;
++            }
++
++            base.PointerPressed(e);
++        }
++
++        protected override void PointerMoved(PointerEventArgs e)
++        {
++            if (!ReferenceEquals(e.Pointer, _trackedPointer))
++            {
++                base.PointerMoved(e);
++                return;
++            }
++
++            // Two-dimensional scroll viewers do not need axis locking.
++            var horizontalOnly = CanHorizontallyScroll && !CanVerticallyScroll;
++            var verticalOnly = CanVerticallyScroll && !CanHorizontallyScroll;
++            if (!horizontalOnly && !verticalOnly)
++            {
++                base.PointerMoved(e);
++                return;
++            }
++
++            if (_decision == AxisDecision.Rejected)
++            {
++                return;
++            }
++
++            if (_decision == AxisDecision.Undecided)
++            {
++                var current = e.GetPosition(null);
++                var dx = Math.Abs(current.X - _startPoint.X);
++                var dy = Math.Abs(current.Y - _startPoint.Y);
++                if (Math.Max(dx, dy) < AxisLockDistance)
++                {
++                    return;
++                }
++
++                var accept = horizontalOnly
++                    ? dx > dy * HorizontalLockRatio
++                    : dy >= dx * VerticalLockRatio;
++
++                if (!accept)
++                {
++                    _decision = AxisDecision.Rejected;
++                    return;
++                }
++
++                _decision = AxisDecision.Accepted;
++            }
++
++            base.PointerMoved(e);
++        }
++
++        protected override void PointerReleased(PointerReleasedEventArgs e)
++        {
++            if (ReferenceEquals(e.Pointer, _trackedPointer))
++            {
++                _trackedPointer = null;
++                _decision = AxisDecision.Undecided;
++            }
++
++            base.PointerReleased(e);
++        }
++
++        protected override void PointerCaptureLost(IPointer pointer)
++        {
++            if (ReferenceEquals(pointer, _trackedPointer))
++            {
++                _trackedPointer = null;
++                _decision = AxisDecision.Undecided;
++            }
++
++            base.PointerCaptureLost(pointer);
++        }
++
++        private void SyncAll()
++        {
++            CanHorizontallyScroll = _presenter.CanHorizontallyScroll;
++            CanVerticallyScroll = _presenter.CanVerticallyScroll;
++            IsScrollInertiaEnabled = _scrollViewer.IsScrollInertiaEnabled;
++            SetValue(OffsetProperty, _presenter.Offset);
++            SetValue(ExtentProperty, _presenter.Extent);
++            SetValue(ViewportProperty, _presenter.Viewport);
++        }
++
++        private void OnPresenterPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
++        {
++            if (e.Property == ScrollContentPresenter.OffsetProperty)
++            {
++                SetValue(OffsetProperty, _presenter.Offset);
++            }
++            else if (e.Property == ScrollContentPresenter.ExtentProperty)
++            {
++                SetValue(ExtentProperty, _presenter.Extent);
++            }
++            else if (e.Property == ScrollContentPresenter.ViewportProperty)
++            {
++                SetValue(ViewportProperty, _presenter.Viewport);
++            }
++            else if (e.Property == ScrollContentPresenter.CanHorizontallyScrollProperty)
++            {
++                CanHorizontallyScroll = _presenter.CanHorizontallyScroll;
++            }
++            else if (e.Property == ScrollContentPresenter.CanVerticallyScrollProperty)
++            {
++                CanVerticallyScroll = _presenter.CanVerticallyScroll;
++            }
++        }
++
++        private void OnScrollViewerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
++        {
++            if (e.Property == ScrollViewer.IsScrollInertiaEnabledProperty)
++            {
++                IsScrollInertiaEnabled = _scrollViewer.IsScrollInertiaEnabled;
++            }
++        }
++    }
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-16 14:09:12.752599560 +1100
 @@ -34,14 +34,20 @@
      public static readonly StyledProperty<string?> SourceProperty =
@@ -133,8 +366,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropIm
 +        IsCovered = _front.Opacity > 0 || _back.Opacity > 0;
      }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BlurHashImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs
---- ./src/Jellyfin.Avalonia/Controls/BlurHashImage.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs	2026-12-16 13:25:22.832164257 +1100
 @@ -26,8 +26,8 @@
      public static readonly StyledProperty<string?> HashProperty =
@@ -156,8 +389,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BlurHashIm
  
      private Bitmap? _bitmap;
  
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
---- ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 22:31:40.547894747 +1100
 @@ -0,0 +1,212 @@
 +using System.Windows.Input;
@@ -372,9 +605,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +        return best;
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs
---- ./src/Jellyfin.Avalonia/Controls/PageView.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-12-16 14:09:12.735599697 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/PageView.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-12-16 14:26:48.503695851 +1100
 @@ -1,9 +1,14 @@
  using Avalonia;
  using Avalonia.Controls;
@@ -390,16 +623,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
  
  namespace Jellyfin.Avalonia.Controls;
  
-@@ -23,6 +28,8 @@
+@@ -23,6 +28,9 @@
      // Item repeaters recycle elements, so the last focused element may show another item by the time the
      // page is shown again. The item it showed is kept to find the element that shows it now.
      private WeakReference<object>? _lastFocusedItem;
 +    private WeakReference<ScrollViewer>? _lastScrolledViewer;
 +    private DispatcherTimer? _scrollBackdropTimer;
++    private long _lastScrollTick;
      private NavigationMethod _lastFocusMethod;
      private bool _focusTouched;
  
-@@ -36,6 +43,7 @@
+@@ -36,6 +44,7 @@
          AddHandler(KeyDownEvent, OnKeyDown);
          AddHandler(KeyDownEvent, (_, _) => _focusTouched = true, RoutingStrategies.Tunnel, handledEventsToo: true);
          AddHandler(PointerPressedEvent, (_, _) => _focusTouched = true, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -407,7 +641,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
      }
  
      /// <summary>
-@@ -52,11 +60,19 @@
+@@ -52,11 +61,19 @@
      /// <param name="value">The value.</param>
      public static void SetIsInitialFocus(Control control, bool value) => control.SetValue(IsInitialFocusProperty, value);
  
@@ -427,7 +661,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          var topLevel = TopLevel.GetTopLevel(this);
          var focused = topLevel?.FocusManager?.GetFocusedElement() as Visual;
          if (focused is not null && this.IsVisualAncestorOf(focused))
-@@ -86,7 +102,7 @@
+@@ -86,7 +103,7 @@
      /// </summary>
      public void FocusInitialIfUntouched()
      {
@@ -436,7 +670,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          {
              return;
          }
-@@ -109,6 +125,7 @@
+@@ -109,6 +126,7 @@
      {
          // Returning to the page restores the last focused control, which takes precedence over initial focus.
          _focusTouched = true;
@@ -444,7 +678,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          base.OnDetachedFromVisualTree(e);
      }
  
-@@ -117,6 +134,11 @@
+@@ -117,6 +135,11 @@
      /// </summary>
      protected void ScheduleFocus()
      {
@@ -456,7 +690,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          // Content is often populated asynchronously, retry a few times.
          var attempts = 0;
          DispatcherTimer.Run(
-@@ -226,4 +248,95 @@
+@@ -226,4 +249,113 @@
              e.Handled = true;
          }
      }
@@ -478,18 +712,36 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
 +            _lastScrolledViewer = new WeakReference<ScrollViewer>(scrollViewer);
 +        }
 +
++        _lastScrollTick = Environment.TickCount64;
 +        if (_scrollBackdropTimer is null)
 +        {
 +            _scrollBackdropTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-+            _scrollBackdropTimer.Tick += (_, _) =>
-+            {
-+                _scrollBackdropTimer.Stop();
-+                UpdateBackdropFromVisibleCard();
-+            };
++            _scrollBackdropTimer.Tick += OnScrollBackdropTimerTick;
++        }
++
++        if (!_scrollBackdropTimer.IsEnabled)
++        {
++            _scrollBackdropTimer.Interval = TimeSpan.FromMilliseconds(350);
++            _scrollBackdropTimer.Start();
++        }
++    }
++
++    private void OnScrollBackdropTimerTick(object? sender, EventArgs e)
++    {
++        if (_scrollBackdropTimer is null)
++        {
++            return;
++        }
++
++        var remaining = 350 - (Environment.TickCount64 - _lastScrollTick);
++        if (remaining > 16)
++        {
++            _scrollBackdropTimer.Interval = TimeSpan.FromMilliseconds(remaining);
++            return;
 +        }
 +
 +        _scrollBackdropTimer.Stop();
-+        _scrollBackdropTimer.Start();
++        UpdateBackdropFromVisibleCard();
 +    }
 +
 +    private void UpdateBackdropFromVisibleCard()
@@ -552,8 +804,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
 +        }
 +    }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs
---- ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	2026-12-16 13:34:13.497898430 +1100
 @@ -0,0 +1,303 @@
 +using AsyncAwaitBestPractices;
@@ -859,10 +1111,25 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/TrickplayP
 +        InvalidateVisual();
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/FluentIconReferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs
---- ./src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-12-16 12:22:41.571201594 +1100
-@@ -7,12 +7,15 @@
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs	2026-12-16 14:26:48.488695959 +1100
+@@ -111,6 +111,11 @@
+     public static IValueConverter SelectedOpacity { get; } = new FuncValueConverter<bool, double>(selected => selected ? 1 : 0);
+ 
+     /// <summary>
++    /// Gets the converter returning 1 when a value is null and 0 once populated, hiding placeholders without invalidating layout.
++    /// </summary>
++    public static IValueConverter NullOpacity { get; } = new FuncValueConverter<object?, double>(value => value is null ? 1 : 0);
++
++    /// <summary>
+     /// Gets the converter returning an error border thickness.
+     /// </summary>
+     public static IValueConverter ErrorBorder { get; } = new FuncValueConverter<bool, Thickness>(isError => isError ? new Thickness(1) : new Thickness(0));
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/FluentIconReferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-12-16 14:25:56.316072165 +1100
+@@ -7,6 +7,8 @@
      FluentIconSymbol.ArrowCounterclockwise,
      FluentIconSymbol.ArrowLeft,
      FluentIconSymbol.ArrowShuffle,
@@ -871,14 +1138,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/FluentIconReference
      FluentIconSymbol.CheckmarkCircle,
      FluentIconSymbol.Checkmark,
      FluentIconSymbol.Circle,
-     FluentIconSymbol.Clock,
-     FluentIconSymbol.ClosedCaption,
-     FluentIconSymbol.Delete,
-+    FluentIconSymbol.DismissCircle,
-     FluentIconSymbol.ErrorCircle,
-     FluentIconSymbol.Eye,
-     FluentIconSymbol.FilmstripPlay,
-@@ -37,6 +40,10 @@
+@@ -37,6 +39,10 @@
      FluentIconSymbol.Settings,
      FluentIconSymbol.SkipBack10,
      FluentIconSymbol.SkipForward30,
@@ -889,8 +1149,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/FluentIconReference
      FluentIconSymbol.Star,
      FluentIconSymbol.TextSortAscending,
      FluentIconSymbol.TextSortDescending,
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs
---- ./src/Jellyfin.Avalonia/MainWindow.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/MainWindow.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/MainWindow.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/MainWindow.cs	2026-12-08 18:55:54.555102720 +1100
 @@ -4,6 +4,8 @@
  using Avalonia.Interactivity;
@@ -936,16 +1196,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home
      private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
      {
          // Escape leaves full screen before the shell treats it as back, unless it is closing a popup.
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
---- ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-16 13:27:26.764932986 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-16 14:26:48.498695887 +1100
 @@ -1,4 +1,4 @@
 -﻿<Styles xmlns="https://github.com/avaloniaui"
 +<Styles xmlns="https://github.com/avaloniaui"
          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  
      <!--  Typography  -->
-@@ -152,8 +152,35 @@
+@@ -152,8 +152,41 @@
          <Setter Property="FontWeight" Value="SemiBold" />
      </Style>
  
@@ -957,6 +1217,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/St
 +    </Style>
 +    <Style Selector=".compact Border.card-focus">
 +        <Setter Property="IsVisible" Value="False" />
++    </Style>
++    <Style Selector=".compact Button.card">
++        <Setter Property="Transitions" Value="{x:Null}" />
++    </Style>
++    <Style Selector=".compact Button.card:pressed Border.card-frame">
++        <Setter Property="RenderTransform" Value="none" />
 +    </Style>
 +    <Style Selector=".compact Border.card-frame">
 +        <Setter Property="Transitions" Value="{x:Null}" />
@@ -983,9 +1249,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/St
          <Setter Property="IsVisible" Value="False" />
      </Style>
  
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
---- ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-16 14:15:27.286693648 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-16 14:25:56.320072136 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -1011,25 +1277,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
                       Color="{StaticResource ColorBlueGray950}" />
      <SolidColorBrush x:Key="ProgressTrackBrush"
                       Opacity="0.4"
-@@ -110,9 +112,14 @@
+@@ -110,10 +112,6 @@
      <SolidColorBrush x:Key="StartupBackgroundBrush"
                       Color="{StaticResource ColorBlue950}" />
  
 -    <SolidColorBrush x:Key="PlayerScrimBrush"
 -                     Opacity="0.5"
 -                     Color="{StaticResource ColorBlack}" />
-+    <LinearGradientBrush x:Key="PlayerScrimBrush"
-+                         StartPoint="0%,0%"
-+                         EndPoint="0%,100%">
-+        <GradientStop Offset="0" Color="#B8000000" />
-+        <GradientStop Offset="0.28" Color="#18000000" />
-+        <GradientStop Offset="0.68" Color="#18000000" />
-+        <GradientStop Offset="1" Color="#CC000000" />
-+    </LinearGradientBrush>
- 
+-
      <!--  Fluent control overrides  -->
      <SolidColorBrush x:Key="TextControlBackground"
-@@ -195,6 +202,13 @@
+                      Opacity="0.2"
+@@ -195,6 +193,13 @@
      <Thickness x:Key="PageMargin">
          48,0,48,0
      </Thickness>
@@ -1043,28 +1302,40 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      <Thickness x:Key="RowPadding">
          48,8,48,16
      </Thickness>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
---- ./src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 13:27:26.771438480 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 14:26:48.494695916 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                      xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
                      xmlns:behaviors="clr-namespace:Jellyfin.Avalonia.Behaviors"
-@@ -30,8 +30,9 @@
+@@ -15,7 +15,8 @@
+                 behaviors:CardBehavior.IsItemCard="True"
+                 Classes="card">
+             <StackPanel>
+-                <Border Height="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardHeight}}"
++                <Border Width="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardWidth}}"
++                        Height="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardHeight}}"
+                         Classes="card-frame">
+                     <Panel>
+                         <TextBlock Margin="8"
+@@ -30,8 +31,11 @@
                                     TextTrimming="CharacterEllipsis"
                                     TextWrapping="Wrap" />
                          <controls:BlurHashImage Hash="{Binding ImageBlurHash}"
 -                                                IsVisible="{Binding HasImage}" />
 -                        <Image asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
-+                                                IsVisible="{Binding #CardImage.Source, Converter={x:Static ObjectConverters.IsNull}}" />
++                                                Opacity="{Binding #CardImage.Source, Converter={x:Static conv:JellyfinConverters.NullOpacity}}" />
 +                        <Image Name="CardImage"
++                               Width="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardWidth}}"
++                               Height="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardHeight}}"
 +                               asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
                                 IsVisible="{Binding HasImage}"
                                 Stretch="UniformToFill" />
  
-@@ -96,6 +97,52 @@
+@@ -96,6 +100,54 @@
          </Button>
      </DataTemplate>
  
@@ -1102,7 +1373,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates
 +                <TextBlock Margin="{DynamicResource PageMargin}"
 +                           Classes="h3"
 +                           Text="{Binding Name}" />
-+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
++                <ScrollViewer HorizontalScrollBarVisibility="Hidden"
++                              IsScrollChainingEnabled="False"
++                              VerticalScrollBarVisibility="Disabled">
 +                    <ItemsRepeater Margin="{DynamicResource RowPadding}"
 +                                   ClipToBounds="False"
 +                                   ItemTemplate="{StaticResource SeerrCardTemplate}"
@@ -1117,8 +1390,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates
      <!--  A horizontally scrolling row of cards  -->
      <DataTemplate x:Key="CardRowTemplate"
                    x:DataType="models:HomeRowModel">
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
---- ./src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
+@@ -105,6 +157,7 @@
+                        Classes="h3"
+                        Text="{Binding Name}" />
+             <ScrollViewer HorizontalScrollBarVisibility="Hidden"
++                          IsScrollChainingEnabled="False"
+                           VerticalScrollBarVisibility="Disabled">
+                 <ItemsRepeater Margin="{DynamicResource RowPadding}"
+                                ClipToBounds="False"
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-16 12:22:09.166403019 +1100
 @@ -29,6 +29,11 @@
          services.AddSdkClients();
@@ -1141,8 +1422,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ServiceCollectionEx
          services.AddSingleton<CardFactory>();
          services.AddSingleton<PlaybackManager>();
          services.AddSingleton<IServerEventService, ServerEventService>();
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/AppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs
---- ./src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/AppLifecycleService.cs	2026-12-08 18:55:54.556102715 +1100
 @@ -0,0 +1,21 @@
 +using Jellyfin.Mvvm.Services;
@@ -1166,8 +1447,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/AppLifecyc
 +    /// <inheritdoc />
 +    public void NotifyForegrounded() => Foregrounded?.Invoke(this, EventArgs.Empty);
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IBrightnessService.cs
---- ./src/Jellyfin.Avalonia/Services/IBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IBrightnessService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IBrightnessService.cs	2026-12-16 12:22:02.273445775 +1100
 @@ -0,0 +1,51 @@
 +namespace Jellyfin.Avalonia.Services;
@@ -1221,8 +1502,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IBrightnes
 +    {
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs
---- ./src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IFullScreenService.cs	2026-12-07 09:17:02.180966184 +1100
 @@ -27,6 +27,12 @@
      /// <param name="topLevel">The top level showing the app.</param>
@@ -1266,8 +1547,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IFullScree
 +        }
      }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs
---- ./src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IScreenAwakeService.cs	2026-12-08 18:32:59.534185021 +1100
 @@ -0,0 +1,25 @@
 +namespace Jellyfin.Avalonia.Services;
@@ -1295,8 +1576,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/IScreenAwa
 +        // Nothing to do: the platform does not let applications hold the display awake.
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs
---- ./src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/ISystemVolumeService.cs	2026-12-16 12:22:02.275445762 +1100
 @@ -0,0 +1,61 @@
 +namespace Jellyfin.Avalonia.Services;
@@ -1360,8 +1641,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Services/ISystemVol
 +    {
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ViewLocator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs
---- ./src/Jellyfin.Avalonia/ViewLocator.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ViewLocator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/ViewLocator.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs	2026-12-06 22:09:14.849895320 +1100
 @@ -25,6 +25,7 @@
          [typeof(LibraryViewModel)] = () => new LibraryView(),
@@ -1371,10 +1652,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ViewLocator.cs /hom
          [typeof(SettingsViewModel)] = () => new SettingsView(),
          [typeof(DeviceProfileViewModel)] = () => new DeviceProfileView(),
          [typeof(PlayerViewModel)] = () => new PlayerView(),
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml
---- ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	2026-12-16 13:25:22.874163998 +1100
-@@ -0,0 +1,78 @@
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/DiscoverView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	2026-12-16 14:26:48.477696039 +1100
+@@ -0,0 +1,74 @@
 +<controls:PageView x:Class="Jellyfin.Avalonia.Views.DiscoverView"
 +                   xmlns="https://github.com/avaloniaui"
 +                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1390,13 +1671,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.
 +                   Text="{x:Static strings:Strings.Seerr_Discover}" />
 +        <ScrollViewer Grid.Row="1"
 +                      HorizontalScrollBarVisibility="Disabled">
-+            <ItemsRepeater Margin="0,0,0,48"
-+                           ItemTemplate="{StaticResource SeerrRowTemplate}"
-+                           ItemsSource="{Binding Rows}">
-+                <ItemsRepeater.Layout>
-+                    <StackLayout Orientation="Vertical" />
-+                </ItemsRepeater.Layout>
-+            </ItemsRepeater>
++            <ItemsControl Margin="0,0,0,48"
++                          ItemTemplate="{StaticResource SeerrRowTemplate}"
++                          ItemsSource="{Binding Rows}" />
 +        </ScrollViewer>
 +
 +        <!--  Seerr request sheet  -->
@@ -1453,8 +1730,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.
 +        </Panel>
 +    </Grid>
 +</controls:PageView>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs
---- ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml.cs	2026-12-06 22:09:21.317477293 +1100
 @@ -0,0 +1,18 @@
 +using Jellyfin.Avalonia.Controls;
@@ -1475,38 +1752,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.
 +        InitializeComponent();
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
---- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-16 13:25:22.860164084 +1100
-@@ -1,7 +1,9 @@
- <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
-                    xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-+                   xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
-                    xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
-+                   xmlns:models="clr-namespace:Jellyfin.Mvvm.Models;assembly=Jellyfin.Mvvm"
-                    xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
-                    xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
-                    x:DataType="vm:HomeViewModel">
-@@ -15,9 +17,13 @@
- 
-         <ScrollViewer Grid.Row="1"
-                       HorizontalScrollBarVisibility="Disabled">
--            <ItemsControl Margin="0,0,0,48"
--                          ItemTemplate="{StaticResource CardRowTemplate}"
--                          ItemsSource="{Binding Rows}" />
-+            <ItemsRepeater Margin="0,0,0,48"
-+                           ItemTemplate="{StaticResource CardRowTemplate}"
-+                           ItemsSource="{Binding Rows}">
-+                <ItemsRepeater.Layout>
-+                    <StackLayout Orientation="Vertical" />
-+                </ItemsRepeater.Layout>
-+            </ItemsRepeater>
-         </ScrollViewer>
- 
-         <ProgressBar Grid.Row="1"
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
---- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
 @@ -15,7 +15,7 @@
              <StackPanel Margin="0,0,0,48"
@@ -1535,8 +1782,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsVi
                  </Grid>
  
                  <!--  Actions  -->
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
---- ./src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-12-02 03:25:23.804797510 +1100
 @@ -15,7 +15,7 @@
  
@@ -1556,8 +1803,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.a
                             ClipToBounds="False"
                             ItemTemplate="{StaticResource ItemCardTemplate}"
                             ItemsSource="{Binding Items}">
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
---- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 14:15:27.266693798 +1100
 @@ -1,4 +1,4 @@
 -﻿<UserControl x:Class="Jellyfin.Avalonia.Views.MainView"
@@ -1666,8 +1913,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                                     FontWeight="SemiBold"
                                     IsVisible="{Binding IsClockVisible}"
                                     Text="{Binding ClockText}" />
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
---- ./src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-09 01:14:22.700394949 +1100
 @@ -5,6 +5,7 @@
  using Avalonia.Interactivity;
@@ -1738,9 +1985,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      }
  
      /// <inheritdoc />
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
---- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 13:34:51.699663026 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 14:25:56.326072093 +1100
 @@ -11,14 +11,6 @@
                     x:DataType="vm:PlayerViewModel"
                     Background="Black">
@@ -1756,7 +2003,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <Style Selector="Button.player">
              <Setter Property="Background" Value="Transparent" />
              <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
-@@ -31,16 +23,375 @@
+@@ -31,12 +23,371 @@
              <Setter Property="Foreground" Value="{DynamicResource OnImageDisabledBrush}" />
          </Style>
          <Style Selector="Button.player icons|FluentIcon">
@@ -2133,11 +2380,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          </Style>
      </controls:PageView.Styles>
  
--    <Grid>
-+    <Grid Name="PlayerRoot">
-         <!--  Audio: artwork over a blurred backdrop  -->
-         <Panel IsVisible="{Binding !IsVideo}">
-             <controls:BackdropImage Source="{Binding BackdropUrl}" />
 @@ -73,7 +424,7 @@
                          IsHitTestVisible="False"
                          IsVisible="{Binding IsVideo}" />
@@ -2147,7 +2389,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <Border Name="InputLayer"
                  Background="Transparent" />
  
-@@ -84,205 +435,559 @@
+@@ -84,205 +435,555 @@
                       IsIndeterminate="True"
                       IsVisible="{Binding IsBuffering}" />
  
@@ -2644,11 +2886,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                            VerticalAlignment="Bottom"
 +                            Background="{DynamicResource AccentBrush}"
 +                            CornerRadius="3"
-+                            RenderTransformOrigin="50%,100%">
-+                        <Border.RenderTransform>
-+                            <ScaleTransform ScaleY="0.5" />
-+                        </Border.RenderTransform>
-+                    </Border>
++                            RenderTransformOrigin="50%,100%" />
 +                </Border>
 +                <TextBlock Name="BrightnessPercentText"
 +                           MinWidth="34"
@@ -2852,7 +3090,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <SelectableTextBlock Classes="mono"
                                       FontSize="{DynamicResource FontSizeSm}"
                                       IsVisible="{Binding IsInfoOpen}"
-@@ -317,42 +1022,149 @@
+@@ -317,42 +1018,149 @@
              </DockPanel>
          </Border>
  
@@ -3033,7 +3271,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +1173,7 @@
+@@ -361,6 +1169,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
@@ -3041,8 +3279,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  Classes="panel"
                  IsVisible="{Binding HasPlaybackError}">
              <StackPanel Spacing="16">
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
---- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 13:35:01.532602430 +1100
 @@ -1,6 +1,8 @@
  using System.ComponentModel;
@@ -3840,8 +4078,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -        vm.ReportActivity();
      }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
---- ./src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-06 22:03:48.383901150 +1100
 @@ -3,6 +3,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -3935,8 +4173,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SearchView.ax
          <ProgressBar Grid.Row="1"
                       Width="240"
                       VerticalAlignment="Top"
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml
---- ./src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SettingsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-12-16 12:29:57.830214275 +1100
 @@ -1,4 +1,4 @@
 -﻿<controls:PageView x:Class="Jellyfin.Avalonia.Views.SettingsView"
@@ -4212,8 +4450,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/SettingsView.
                            ItemsSource="{Binding WatchedOptions}"
                            SelectedItem="{Binding WatchedIndicator}" />
              </Grid>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs
---- ./src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	2026-12-09 01:14:22.702394934 +1100
 @@ -0,0 +1,190 @@
 +using Android.Content;
@@ -4406,8 +4644,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidAudi
 +        }
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs
---- ./src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	2026-12-16 13:26:17.529828137 +1100
 @@ -0,0 +1,121 @@
 +using Android.Provider;
@@ -4531,8 +4769,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidBrig
 +        });
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
---- ./src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidFullScreenService.cs	2026-12-08 23:55:34.450231729 +1100
 @@ -0,0 +1,197 @@
 +using Android.App;
@@ -4732,8 +4970,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidFull
 +        }
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs
---- ./src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs	2026-12-08 18:32:59.535185028 +1100
 @@ -0,0 +1,65 @@
 +using Android.Views;
@@ -4801,8 +5039,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidScre
 +        });
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs
---- ./src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	2026-12-16 12:50:56.569113436 +1100
 @@ -0,0 +1,139 @@
 +using Android.App;
@@ -4944,8 +5182,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidSyst
 +    private static AudioManager? GetAudioManager()
 +        => Application.Context.GetSystemService(Context.AudioService) as AudioManager;
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
---- ./src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-16 12:22:20.375333423 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
@@ -5046,8 +5284,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainActivit
 +        base.OnDestroy();
 +    }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
---- ./src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-16 12:22:09.169403000 +1100
 @@ -38,6 +38,11 @@
              services.AddSingleton<IDeviceInfo, AndroidDeviceInfo>();
@@ -5061,8 +5299,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/MainApplica
          };
  
          return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
---- ./src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
 @@ -8,7 +8,7 @@
    <!-- Android TV support: no touchscreen required, shown in the leanback launcher -->
@@ -5073,8 +5311,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/Properties/
                 android:icon="@mipmap/ic_launcher"
                 android:roundIcon="@mipmap/ic_launcher_round"
                 android:banner="@mipmap/banner"
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs
---- ./src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Browser/BrowserFullScreenService.cs	2026-12-07 09:17:02.202555432 +1100
 @@ -17,5 +17,10 @@
      public bool IsFullScreen(TopLevel topLevel) => BrowserInterop.IsFullscreen();
@@ -5087,8 +5325,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Browser/BrowserFull
 +    /// <inheritdoc />
      public void SetFullScreen(TopLevel topLevel, bool fullScreen) => BrowserInterop.SetFullscreen(fullScreen);
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
---- ./src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs	2026-12-06 21:36:35.613286890 +1100
 @@ -0,0 +1,8 @@
 +namespace Jellyfin.Mvvm.Models;
@@ -5099,8 +5337,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ChapterModel.cs 
 +/// <param name="StartSeconds">The chapter start, in seconds.</param>
 +/// <param name="Name">The chapter name, when the server has one.</param>
 +public sealed record ChapterModel(double StartSeconds, string? Name);
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
---- ./src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 22:22:23.924868666 +1100
 @@ -0,0 +1,92 @@
 +using System.Windows.Input;
@@ -5195,8 +5433,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrCardModel.c
 +    public static string? BuildPosterUrl(string? path)
 +        => string.IsNullOrEmpty(path) ? null : "https://image.tmdb.org/t/p/w342" + path;
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs
---- ./src/Jellyfin.Mvvm/Models/SeerrModels.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrModels.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrModels.cs	2026-12-06 23:21:19.061497202 +1100
 @@ -0,0 +1,95 @@
 +namespace Jellyfin.Mvvm.Models;
@@ -5294,8 +5532,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrModels.cs /
 +    string Type,
 +    string? StatusText,
 +    int TmdbId);
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs
---- ./src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRequestSheetModel.cs	2026-12-06 22:03:48.383561795 +1100
 @@ -0,0 +1,82 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
@@ -5380,8 +5618,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRequestShee
 +    /// <summary>Gets a value indicating whether the sheet should show the request button.</summary>
 +    public bool ShowRequestButton => CanRequest;
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
---- ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrRowModel.cs	2026-12-06 21:46:58.099199334 +1100
 @@ -0,0 +1,12 @@
 +namespace Jellyfin.Mvvm.Models;
@@ -5396,8 +5634,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/SeerrRowModel.cs
 +    /// <summary>Gets a value indicating whether the row has any cards.</summary>
 +    public bool HasItems => Items.Count > 0;
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ToolbarItem.cs
---- ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ToolbarItem.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ToolbarItem.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ToolbarItem.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ToolbarItem.cs	2026-12-06 22:09:14.849716293 +1100
 @@ -28,5 +28,10 @@
      /// <summary>
@@ -5411,8 +5649,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/ToolbarItem.cs /
 +    /// </summary>
 +    Discover = 5
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs
---- ./src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/TrickplayInfoModel.cs	2026-12-16 13:34:13.451898713 +1100
 @@ -0,0 +1,234 @@
 +using System.Globalization;
@@ -5649,8 +5887,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Models/TrickplayInfoMod
 +        _ => 0
 +    };
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs
---- ./src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs	2026-12-09 01:14:22.703394927 +1100
 @@ -0,0 +1,21 @@
 +namespace Jellyfin.Mvvm.Playback;
@@ -5674,8 +5912,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackInterr
 +    /// </summary>
 +    public TimeSpan Position { get; }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs
---- ./src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-09 01:14:22.703394927 +1100
 @@ -39,6 +39,8 @@
      private readonly IPreferencesService _preferencesService;
@@ -6172,8 +6410,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/PlaybackManage
              return;
          }
  
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/RemoteControlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/RemoteControlService.cs
---- ./src/Jellyfin.Mvvm/Playback/RemoteControlService.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/RemoteControlService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/RemoteControlService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/RemoteControlService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/RemoteControlService.cs	2026-12-09 01:14:22.703394927 +1100
 @@ -195,17 +195,16 @@
              return;
@@ -6195,8 +6433,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Playback/RemoteControlS
                  break;
              case PlaystateRequest_Command.PlayPause:
                  _playbackManager.TogglePause();
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs
---- ./src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Preferences/PlaybackPreferences.cs	2026-12-16 12:22:41.546201749 +1100
 @@ -161,6 +161,11 @@
      public ZoomMode ZoomMode { get; init; } = ZoomMode.Fit;
@@ -6210,8 +6448,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Preferences/PlaybackPre
      /// Gets the maximum bitrate in bits per second.
      /// </summary>
      /// <returns>The bitrate in bits per second.</returns>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs
---- ./src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLoss.cs	2026-12-08 18:55:54.560102696 +1100
 @@ -0,0 +1,22 @@
 +namespace Jellyfin.Mvvm.Services;
@@ -6236,8 +6474,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLoss
 +    /// </summary>
 +    TransientCanDuck = 2
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs
---- ./src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/AudioFocusLostEventArgs.cs	2026-12-08 18:55:54.561102691 +1100
 @@ -0,0 +1,21 @@
 +namespace Jellyfin.Mvvm.Services;
@@ -6261,8 +6499,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/AudioFocusLost
 +    /// </summary>
 +    public AudioFocusLoss Loss { get; }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs
---- ./src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAppLifecycleService.cs	2026-12-08 18:55:54.561102691 +1100
 @@ -0,0 +1,28 @@
 +namespace Jellyfin.Mvvm.Services;
@@ -6293,8 +6531,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAppLifecycleS
 +    /// </summary>
 +    void NotifyForegrounded();
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs
---- ./src/Jellyfin.Mvvm/Services/IAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IAudioFocusService.cs	2026-12-09 01:14:22.704394919 +1100
 @@ -0,0 +1,33 @@
 +namespace Jellyfin.Mvvm.Services;
@@ -6330,8 +6568,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/IAudioFocusSer
 +    /// </summary>
 +    void AbandonFocus();
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ILibraryService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ILibraryService.cs
---- ./src/Jellyfin.Mvvm/Services/ILibraryService.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ILibraryService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ILibraryService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ILibraryService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ILibraryService.cs	2026-12-16 13:34:13.465898627 +1100
 @@ -146,4 +146,15 @@
      /// <param name="cancellationToken">The cancellation token.</param>
@@ -6349,8 +6587,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ILibraryServic
 +    /// <returns>The JPEG bytes, or <c>null</c> if unavailable.</returns>
 +    ValueTask<byte[]?> GetTrickplayTileAsync(Guid itemId, int width, int tileIndex, Guid? mediaSourceId = null, CancellationToken cancellationToken = default);
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
---- ./src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs	2026-12-06 21:32:25.548526456 +1100
 @@ -0,0 +1,76 @@
 +using Jellyfin.Mvvm.Models;
@@ -6429,8 +6667,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/ISeerrService.
 +    /// <returns>The requests.</returns>
 +    ValueTask<IReadOnlyList<SeerrRequestItem>> GetRequestsAsync(CancellationToken cancellationToken);
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/LibraryService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/LibraryService.cs
---- ./src/Jellyfin.Mvvm/Services/LibraryService.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/LibraryService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/LibraryService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/LibraryService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/LibraryService.cs	2026-12-16 13:34:13.484898510 +1100
 @@ -1,4 +1,5 @@
  using Jellyfin.Mvvm.Models;
@@ -6482,8 +6720,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/LibraryService
 +        }
 +    }
  }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
---- ./src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	2026-12-09 01:14:22.705394912 +1100
 @@ -0,0 +1,36 @@
 +namespace Jellyfin.Mvvm.Services;
@@ -6522,8 +6760,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/NullAudioFocus
 +    {
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
---- ./src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/SeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/SeerrService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/SeerrService.cs	2026-12-06 22:22:23.925110473 +1100
 @@ -0,0 +1,347 @@
 +using System.Globalization;
@@ -6873,10 +7111,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Services/SeerrService.c
 +    private static double ReadDouble(JsonElement element, string name)
 +        => element.TryGetProperty(name, out var value) && value.TryGetDouble(out var result) ? result : 0;
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
---- ./src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-16 12:22:41.565201631 +1100
-@@ -381,9 +381,42 @@
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-16 14:25:56.339071999 +1100
+@@ -381,9 +381,39 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
    </data>
@@ -6891,9 +7129,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
 +  </data>
 +  <data name="Seerr_Request" xml:space="preserve">
 +    <value>Request</value>
-+  </data>
-+  <data name="Cancel" xml:space="preserve">
-+    <value>Cancel</value>
 +  </data>
 +  <data name="Seerr_YourRequests" xml:space="preserve">
 +    <value>Your requests</value>
@@ -6919,7 +7154,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
    <data name="Player_Next" xml:space="preserve">
      <value>Next</value>
    </data>
-@@ -435,6 +468,27 @@
+@@ -435,6 +465,27 @@
    <data name="Player_PlayNow" xml:space="preserve">
      <value>Play now</value>
    </data>
@@ -6947,7 +7182,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
    <data name="Player_StartingIn" xml:space="preserve">
      <value>Starting in {0}</value>
    </data>
-@@ -738,4 +792,28 @@
+@@ -738,4 +789,28 @@
    <data name="Server_ShuttingDown" xml:space="preserve">
      <value>The server is shutting down</value>
    </data>
@@ -6976,8 +7211,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/Strings/Strings.resx /h
 +    <value>Dismiss</value>
 +  </data>
  </root>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-06 22:22:23.925286161 +1100
 @@ -0,0 +1,103 @@
 +using System.Collections.ObjectModel;
@@ -7083,33 +7318,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/DiscoverView
 +        }
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-06 22:09:31.088819419 +1100
-@@ -1,3 +1,5 @@
-+using CommunityToolkit.Mvvm.ComponentModel;
-+using CommunityToolkit.Mvvm.Input;
- using System.Globalization;
- using Jellyfin.Mvvm.Models;
- using Jellyfin.Mvvm.Services;
-@@ -26,8 +28,15 @@
-     private readonly IServerEventService _serverEventService;
-     private readonly ILogger<HomeViewModel> _logger;
-     private readonly List<(HomeRowModel Row, Func<Task<IReadOnlyList<ItemCardModel>>> Loader, bool Refresh)> _rowLoaders = [];
-+
-+    [ObservableProperty]
-+    private SeerrRequestSheetModel? _requestSheet;
-+
-+    [ObservableProperty]
-+    private bool _isRequestSheetVisible;
-     private DateTime _lastRefresh;
- 
-+
-     /// <summary>
-     /// Initializes a new instance of the <see cref="HomeViewModel"/> class.
-     /// </summary>
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 14:09:12.715599857 +1100
 @@ -55,6 +55,9 @@
      [ObservableProperty]
@@ -7160,17 +7370,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
  
      private void OnPreferencesChanged(object? sender, EventArgs e)
          => _applicationService.Post(UpdateClock);
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 13:34:51.684663118 +1100
-@@ -1,5 +1,6 @@
- using System.ComponentModel;
- using System.Globalization;
-+using System.Text.Json;
- using CommunityToolkit.Mvvm.ComponentModel;
- using CommunityToolkit.Mvvm.Input;
- using Jellyfin.Mvvm.Models;
-@@ -7,6 +8,7 @@
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 14:26:10.507969763 +1100
+@@ -7,6 +7,7 @@
  using Jellyfin.Mvvm.Preferences;
  using Jellyfin.Mvvm.Services;
  using Jellyfin.Mvvm.ViewModels.Facades;
@@ -7178,7 +7381,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
  namespace Jellyfin.Mvvm.ViewModels;
  
-@@ -16,21 +18,134 @@
+@@ -16,21 +17,101 @@
  public sealed partial class PlayerViewModel : BaseViewModel, IBackHandler, IDisposable
  {
      private static readonly TimeSpan _overlayTimeout = TimeSpan.FromSeconds(5);
@@ -7226,7 +7429,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +    /// </summary>
 +    public string? ChapterLabel => ChapterHint ?? CurrentChapterName;
 +
-+
 +    /// <summary>
 +    /// Names the chapter under a point on the seek bar, for hovering.
 +    /// </summary>
@@ -7250,32 +7452,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        }
 +
 +        ChapterHint = Chapters[index].Name is { Length: > 0 } name ? name : $"Chapter {index + 1}";
-+    }
-+
-+    /// <summary>
-+    /// Seeks to the chapter under a point on the seek bar.
-+    /// </summary>
-+    /// <param name="fraction">The position along the bar, 0 to 1.</param>
-+    /// <returns>Whether a chapter was hit.</returns>
-+    public bool JumpToChapterAt(double fraction)
-+    {
-+        if (Chapters.Count == 0 || DurationSeconds <= 0)
-+        {
-+            return false;
-+        }
-+
-+        var position = Math.Clamp(fraction, 0, 1) * DurationSeconds;
-+        var index = 0;
-+        for (var i = 0; i < Chapters.Count; i++)
-+        {
-+            if (Chapters[i].StartSeconds <= position)
-+            {
-+                index = i;
-+            }
-+        }
-+
-+        JumpToChapter(index);
-+        return true;
 +    }
 +
 +    /// <summary>
@@ -7303,17 +7479,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +    [ObservableProperty]
 +    private Guid _currentItemId;
 +
-+
-+
-+
-+
-+
-+
 +    [ObservableProperty]
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -76,9 +191,48 @@
+@@ -76,9 +157,48 @@
      private string _durationText = "0:00";
  
      [ObservableProperty]
@@ -7362,7 +7532,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSkipSegmentVisible;
  
      [ObservableProperty]
-@@ -88,6 +242,9 @@
+@@ -88,6 +208,9 @@
      private bool _isNextUpVisible;
  
      [ObservableProperty]
@@ -7372,7 +7542,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private string? _nextUpTitle;
  
      [ObservableProperty]
-@@ -103,9 +260,21 @@
+@@ -103,9 +226,21 @@
      private string? _nextUpCountdownText;
  
      [ObservableProperty]
@@ -7394,7 +7564,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private string? _playbackInfoText;
  
      [ObservableProperty]
-@@ -124,8 +293,21 @@
+@@ -124,8 +259,21 @@
      private ZoomMode _zoomMode;
  
      private int _nextUpRemaining;
@@ -7416,7 +7586,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerViewModel"/> class.
-@@ -136,26 +318,39 @@
+@@ -136,26 +284,39 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="imageUrlService">The image url service.</param>
      /// <param name="backdropService">The backdrop service.</param>
@@ -7457,7 +7627,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          SpeedOptions = _speeds.Select(s => new TrackOption(string.Create(CultureInfo.CurrentCulture, $"{s:0.##}x"), (int)(s * 100), Math.Abs(s - 1f) < 0.01)).ToList();
      }
-@@ -250,9 +445,30 @@
+@@ -250,9 +411,30 @@
      /// </summary>
      public bool HasPlaybackError => !string.IsNullOrEmpty(Manager.ErrorMessage);
  
@@ -7488,7 +7658,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (IsMenuOpen)
          {
              OpenMenu = PlayerMenu.None;
-@@ -285,23 +501,60 @@
+@@ -285,23 +467,60 @@
      }
  
      /// <summary>
@@ -7517,35 +7687,35 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        SeekByStep(forward);
 +
 +        if (IsOverlayVisible || !showBottomBar)
-+        {
+         {
+-            Manager.SkipForward();
 +            IsSeekPreviewVisible = false;
 +            if (IsOverlayVisible)
 +            {
 +                NotifyInteraction();
 +            }
-+        }
-+        else
-         {
--            Manager.SkipForward();
-+            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
-+            IsSeekPreviewVisible = true;
-+        }
-+
-+        var nowTick = Environment.TickCount64;
-+        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
-+        {
-+            _seekAccumulatedSeconds += step;
          }
          else
          {
 -            Manager.SkipBack();
-+            _seekAccumulatedSeconds = step;
-+            _seekAccumulatedForward = forward;
++            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
++            IsSeekPreviewVisible = true;
          }
  
 -        PositionSeconds = Manager.Position.TotalSeconds;
 -        _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
 -        IsSeekPreviewVisible = true;
++        var nowTick = Environment.TickCount64;
++        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
++        {
++            _seekAccumulatedSeconds += step;
++        }
++        else
++        {
++            _seekAccumulatedSeconds = step;
++            _seekAccumulatedForward = forward;
++        }
++
 +        // Give the monotonic timer a 100 ms cushion past the cutoff so it never loses a race and sticks.
 +        _seekFeedbackClearAtTick = nowTick + 850;
 +        SeekFeedbackText = forward
@@ -7557,7 +7727,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -309,8 +562,15 @@
+@@ -309,8 +528,15 @@
      /// </summary>
      public void BeginSeek()
      {
@@ -7574,7 +7744,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -318,7 +578,17 @@
+@@ -318,7 +544,17 @@
      /// </summary>
      public void EndSeek()
      {
@@ -7592,7 +7762,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          Manager.Seek(TimeSpan.FromSeconds(PositionSeconds));
      }
  
-@@ -326,10 +596,17 @@
+@@ -326,10 +562,17 @@
      public void Dispose()
      {
          _overlayTimer.Dispose();
@@ -7610,7 +7780,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <inheritdoc />
-@@ -351,10 +628,25 @@
+@@ -351,10 +594,25 @@
          {
              IsSeekPreviewVisible = false;
          }
@@ -7636,7 +7806,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OnPropertyChanged(nameof(IsMenuOpen));
          OnPropertyChanged(nameof(MenuOptions));
          OnPropertyChanged(nameof(MenuTitle));
-@@ -365,26 +657,155 @@
+@@ -365,26 +623,155 @@
          }
      }
  
@@ -7796,7 +7966,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-@@ -397,14 +818,12 @@
+@@ -397,14 +784,12 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -7814,7 +7984,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  {
                      PositionSeconds = Manager.Position.TotalSeconds;
                  }
-@@ -412,6 +831,7 @@
+@@ -412,6 +797,7 @@
                  break;
              case nameof(PlaybackManager.Duration):
                  DurationSeconds = Manager.Duration.TotalSeconds;
@@ -7822,7 +7992,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.AudioStreams) or nameof(PlaybackManager.AudioStreamIndex):
                  UpdateAudioOptions();
-@@ -431,6 +851,11 @@
+@@ -431,6 +817,11 @@
                  break;
              case nameof(PlaybackManager.PlayMethod) or nameof(PlaybackManager.CurrentMediaSource):
                  UpdatePlaybackInfo();
@@ -7834,7 +8004,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
          }
      }
-@@ -438,7 +863,22 @@
+@@ -438,7 +829,22 @@
      private void UpdateItem()
      {
          var item = Manager.CurrentItem;
@@ -7858,7 +8028,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (item is null)
          {
              return;
-@@ -464,9 +904,56 @@
+@@ -464,7 +870,51 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -7897,8 +8067,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        {
 +            // Details are a nicety; playback must not fail because they could not be loaded.
 +        }
-     }
- 
++    }
++
 +    private void LoadChapters(BaseItemDto item)
 +    {
 +        Chapters = item.Chapters is { Count: > 0 } chapters
@@ -7908,15 +8078,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
-+    }
-+
-+    private static int ReadInt(JsonElement element, string name)
-+        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
-+
+     }
+ 
      private void UpdateAudioOptions()
-     {
-         AudioOptions = Manager.AudioStreams
-@@ -513,7 +1000,20 @@
+@@ -513,7 +963,20 @@
      private void UpdateSegment()
      {
          var segment = Manager.CurrentSegment;
@@ -7938,7 +8103,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          SkipSegmentText = segment?.Type switch
          {
              MediaSegmentDto_Type.Intro => Strings.Strings.Player_SkipIntro,
-@@ -523,8 +1023,32 @@
+@@ -523,8 +986,32 @@
              MediaSegmentDto_Type.Commercial => Strings.Strings.Player_SkipCommercial,
              _ => Strings.Strings.Player_SkipSegment
          };
@@ -7971,7 +8136,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdatePlaybackInfo()
      {
          var source = Manager.CurrentMediaSource;
-@@ -601,12 +1125,24 @@
+@@ -601,12 +1088,24 @@
  
      private void CheckOverlayTimeout()
      {
@@ -7997,7 +8162,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              && DateTime.UtcNow - _lastActivity > _overlayTimeout)
          {
              IsOverlayVisible = false;
-@@ -614,6 +1150,9 @@
+@@ -614,6 +1113,9 @@
      }
  
      private void OnNextUpRequested(object? sender, EventArgs e)
@@ -8007,7 +8172,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      {
          var next = Manager.NextItem;
          if (next is null)
-@@ -621,29 +1160,72 @@
+@@ -621,29 +1123,73 @@
              return;
          }
  
@@ -8016,6 +8181,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        {
 +            CanSkipCreditsFromNextUp = false;
 +        }
++
          var behavior = _preferencesService.Playback.NextUpBehavior;
          NextUpTitle = next.SeriesName ?? next.Name;
          NextUpSubtitle = Formatting.FormatEpisodeTitle(next);
@@ -8036,14 +8202,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private void StartNextUpTimer()
 +    {
-         _nextUpTimer?.Dispose();
--        if (_nextUpRemaining > 0)
++        _nextUpTimer?.Dispose();
 +        _nextUpTimer = null;
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-         {
--            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
++        {
 +            return;
-         }
++        }
 +
 +        _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +    }
@@ -8060,16 +8224,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private void SuspendNextUpCountdown()
 +    {
-+        _nextUpTimer?.Dispose();
+         _nextUpTimer?.Dispose();
+-        if (_nextUpRemaining > 0)
 +        _nextUpTimer = null;
 +    }
 +
 +    private void ResumeNextUpCountdown()
 +    {
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-+        {
+         {
+-            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +            return;
-+        }
+         }
 +
 +        StartNextUpTimer();
      }
@@ -8084,7 +8250,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              return;
          }
  
-@@ -655,6 +1237,57 @@
+@@ -655,6 +1201,57 @@
          }
      }
  
@@ -8142,7 +8308,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdateNextUpCountdown()
          => NextUpCountdownText = _nextUpRemaining > 0
              ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Player_StartingIn, _nextUpRemaining)
-@@ -668,69 +1301,294 @@
+@@ -668,69 +1265,294 @@
          }
      }
  
@@ -8451,7 +8617,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +1605,7 @@
+@@ -747,7 +1569,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -8460,7 +8626,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -763,6 +1621,8 @@
+@@ -763,6 +1585,8 @@
              case PlayerMenu.Speed when option.Value is { } speed && Manager.Player is not null:
                  Manager.Player.Speed = speed / 100f;
                  SpeedOptions = SpeedOptions.Select(o => o with { IsSelected = o.Value == speed }).ToList();
@@ -8469,7 +8635,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
          }
      }
-@@ -770,13 +1630,19 @@
+@@ -770,13 +1594,19 @@
      [RelayCommand]
      private void CycleZoom()
      {
@@ -8490,8 +8656,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      [RelayCommand]
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-06 23:21:19.061801685 +1100
 @@ -1,3 +1,4 @@
 +using System.Collections.ObjectModel;
@@ -8590,8 +8756,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SearchViewMo
                  ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Search_NoResults, term)
                  : null;
          }
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs
---- ./src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	1970-01-01 10:00:00.000000000 +1000
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SeerrRequestCoordinator.cs	2026-12-06 22:22:23.925366360 +1100
 @@ -0,0 +1,130 @@
 +using CommunityToolkit.Mvvm.ComponentModel;
@@ -8724,8 +8890,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SeerrRequest
 +        Sheet = null;
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs
---- ./src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-11-26 09:19:11.000000000 +1100
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-12-16 12:22:41.552201712 +1100
 @@ -109,6 +109,9 @@
      private OptionItem<ZoomMode>? _zoomMode;

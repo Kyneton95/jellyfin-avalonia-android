@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.33 |
+| Version name | 0.1.34 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Home scroll smoothness & dead-code cleanup (0.1.34): replaced Avalonia's stock `ScrollGestureRecognizer` with an axis-locked recognizer (`ScrollAxisLockBehavior`) so slightly curved vertical thumb swipes on phones are never hijacked mid-gesture by inner horizontal carousels (horizontal rows now require `dx > 1.2 * dy` over an 8 dp threshold and disable scroll chaining); reverted the outer vertical list on Home and Discover from `ItemsRepeater` back to `ItemsControl` (keeping horizontal `ItemsRepeater` virtualization per row) to eliminate mid-scroll row realization freezes and `Extent.Height` jumps across mixed-height rows; gave card artwork explicit width/height and switched `BlurHashImage` hiding from `IsVisible` to `Opacity` so arriving poster images no longer trigger layout passes mid-scroll; disabled `.compact` card press transitions/scale-down; removed 120 Hz `DispatcherTimer` stop/start churn in `PageView`'s scroll-settle backdrop debounce; and tidied up dead code (`HomeViewModel` Seerr sheet leftovers, `PlayerViewModel.ReadInt`/`JumpToChapterAt`, `PlayerScrimBrush`, `DismissCircle` icon, `PlayerRoot` name, duplicate `BrightnessFill` transform, unused `HomeView` namespaces, and duplicate `Cancel` string resource).
 - Removed custom aurora background (0.1.33): deleted `BackdropGlow` completely in favour of a clean flat dark shell background (`ColorBlueGray950`) behind the lag-free scroll-settled dynamic backdrops.
 - Lag-free dynamic scroll backdrops (0.1.32): restored dynamic show/movie backdrops while browsing Home, Library, and Search on phones without hurting scroll framerate—scrolling never triggers downloads, tree walks, or cross-fades mid-gesture, and once scrolling settles (350 ms) the backdrop smoothly fades to the prominent visible card in the scrolled row/page (without rebuilding hidden header chips or downloading hidden logos); tuned `BackdropImage` to decode/blur at 384 px (~2.8× faster) with an 8-item RAM cache and snappier 250 ms cross-fade.
 - Trickplay scrub previews & clean mobile Home background (0.1.31): added Native AOT-safe Trickplay scrub previews (reads `BaseItemDto.Trickplay` via Kiota's `UntypedObject` with zero reflection, fetches sprite tiles lazily via the Jellyfin SDK only while scrubbing with an 8-tile bounded LRU cache, crops directly on the GPU with zero intermediate bitmap allocations, slides above the seek thumb via `TranslateTransform`, and hides the centre transport buttons while scrubbing); stopped mobile browse pages (Home, Library, Search) from locking onto the first item's random show backdrop after 0.5 s so the aurora sky stays clean while browsing, while Item Details still shows each item's own backdrop.
