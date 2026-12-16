@@ -622,7 +622,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-16 14:09:12.752599560 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-16 17:33:08.553667043 +1100
 @@ -34,14 +34,20 @@
      public static readonly StyledProperty<string?> SourceProperty =
          AvaloniaProperty.Register<BackdropImage, string?>(nameof(Source));
@@ -648,14 +648,30 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
  
      // Shared by every backdrop control and only touched on the UI thread.
      private static readonly LinkedList<(string Url, Bitmap Bitmap)> _cache = new();
-@@ -56,6 +62,7 @@
-     private readonly Image _back;
+@@ -52,18 +58,19 @@
+     private static HttpClient? _httpClient;
+     private static IImageDecoder? _decoder;
+ 
+-    private readonly Image _front;
+-    private readonly Image _back;
++    private readonly BackdropLayer _front;
++    private readonly BackdropLayer _back;
      private IDisposable? _swapTimer;
      private CancellationTokenSource? _loadCancellation;
 +    private bool _isCovered;
  
      /// <summary>
      /// Initializes a new instance of the <see cref="BackdropImage"/> class.
+     /// </summary>
+     public BackdropImage()
+     {
+-        _front = CreateImage();
+-        _back = CreateImage();
++        _front = CreateLayer();
++        _back = CreateLayer();
+         Children.Add(_back);
+         Children.Add(_front);
+         IsHitTestVisible = false;
 @@ -78,6 +85,15 @@
          set => SetValue(SourceProperty, value);
      }
@@ -681,7 +697,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
          }
      }
  
-@@ -103,6 +119,7 @@
+@@ -103,13 +119,13 @@
          _loadCancellation?.Cancel();
          _loadCancellation?.Dispose();
          _loadCancellation = null;
@@ -689,7 +705,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
          base.OnDetachedFromVisualTree(e);
      }
  
-@@ -170,6 +187,12 @@
+-    private static Image CreateImage()
++    private static BackdropLayer CreateLayer()
+         => new()
+         {
+-            Stretch = Stretch.UniformToFill,
+             Opacity = 0,
+             Transitions =
+             [
+@@ -170,6 +186,12 @@
                  Show(null);
                  return;
              }
@@ -702,7 +726,19 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
  
              if (cancellation.IsCancellationRequested || !string.Equals(url, Source, StringComparison.Ordinal))
              {
-@@ -254,5 +277,9 @@
+@@ -210,9 +232,9 @@
+         return false;
+     }
+ 
+-    private static void SetSource(Image image, Bitmap? bitmap)
++    private static void SetSource(BackdropLayer image, Bitmap? bitmap)
+     {
+-        var previous = image.Source as Bitmap;
++        var previous = image.Source;
+         if (ReferenceEquals(previous, bitmap))
+         {
+             return;
+@@ -254,5 +276,58 @@
  
          incoming.ZIndex = 1;
          outgoing.ZIndex = 0;
@@ -710,6 +746,55 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +        // The hidden image is faded out immediately and the incoming one is faded in, so one of them shows from the
 +        // first frame: there is no gap for whatever is behind during a cross fade.
 +        IsCovered = _front.Opacity > 0 || _back.Opacity > 0;
++    }
++
++    private sealed class BackdropLayer : Control
++    {
++        private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
++        private Bitmap? _source;
++
++        public BackdropLayer()
++        {
++            IsHitTestVisible = false;
++        }
++
++        public Bitmap? Source
++        {
++            get => _source;
++            set
++            {
++                if (!ReferenceEquals(_source, value))
++                {
++                    _source = value;
++                    InvalidateVisual();
++                }
++            }
++        }
++
++        public override void Render(DrawingContext context)
++        {
++            if (_source is not { } bitmap || bitmap.Size.Width <= 0 || bitmap.Size.Height <= 0)
++            {
++                return;
++            }
++
++            var rect = new Rect(Bounds.Size);
++            if (rect.Width <= 0 || rect.Height <= 0)
++            {
++                return;
++            }
++
++            var scale = Math.Max(rect.Width / bitmap.Size.Width, rect.Height / bitmap.Size.Height);
++            var srcWidth = Math.Min(bitmap.Size.Width, rect.Width / scale);
++            var srcHeight = Math.Min(bitmap.Size.Height, rect.Height / scale);
++            var srcX = (bitmap.Size.Width - srcWidth) * 0.5;
++            var srcY = (bitmap.Size.Height - srcHeight) * 0.5;
++
++            using (context.PushRenderOptions(_renderOptions))
++            {
++                context.DrawImage(bitmap, new Rect(srcX, srcY, srcWidth, srcHeight), rect);
++            }
++        }
      }
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs
@@ -735,6 +820,573 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
  
      private Bitmap? _bitmap;
  
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	2026-12-16 17:33:49.942326667 +1100
+@@ -0,0 +1,563 @@
++using System.Diagnostics.CodeAnalysis;
++using System.Globalization;
++using System.Runtime.InteropServices;
++using AsyncAwaitBestPractices;
++using AsyncImageLoader;
++using AsyncImageLoader.Core.Leases;
++using AsyncImageLoader.Core.Pipeline;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++using Avalonia.VisualTree;
++using Jellyfin.Mvvm.Imaging;
++
++namespace Jellyfin.Avalonia.Controls;
++
++/// <summary>
++/// Renders card artwork, blurhash placeholder, and status overlays (favorite, played, unplayed count, progress)
++/// in a single lightweight drawing pass without child controls or layout invalidation.
++/// </summary>
++[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Controls are not disposable; image leases and pending loads are cancelled and disposed on detach or URL change.")]
++public sealed class CardArtwork : Control
++{
++    /// <summary>
++    /// Defines the <see cref="ImageUrl"/> property.
++    /// </summary>
++    public static readonly StyledProperty<string?> ImageUrlProperty =
++        AvaloniaProperty.Register<CardArtwork, string?>(nameof(ImageUrl));
++
++    /// <summary>
++    /// Defines the <see cref="BlurHash"/> property.
++    /// </summary>
++    public static readonly StyledProperty<string?> BlurHashProperty =
++        AvaloniaProperty.Register<CardArtwork, string?>(nameof(BlurHash));
++
++    /// <summary>
++    /// Defines the <see cref="Progress"/> property.
++    /// </summary>
++    public static readonly StyledProperty<double?> ProgressProperty =
++        AvaloniaProperty.Register<CardArtwork, double?>(nameof(Progress));
++
++    /// <summary>
++    /// Defines the <see cref="IsFavorite"/> property.
++    /// </summary>
++    public static readonly StyledProperty<bool> IsFavoriteProperty =
++        AvaloniaProperty.Register<CardArtwork, bool>(nameof(IsFavorite));
++
++    /// <summary>
++    /// Defines the <see cref="IsPlayed"/> property.
++    /// </summary>
++    public static readonly StyledProperty<bool> IsPlayedProperty =
++        AvaloniaProperty.Register<CardArtwork, bool>(nameof(IsPlayed));
++
++    /// <summary>
++    /// Defines the <see cref="UnplayedCount"/> property.
++    /// </summary>
++    public static readonly StyledProperty<int?> UnplayedCountProperty =
++        AvaloniaProperty.Register<CardArtwork, int?>(nameof(UnplayedCount));
++
++    private const int BlurHashSize = 16;
++    private const int BlurCacheSize = 512;
++
++    private static readonly Vector _dpi = new(96, 96);
++    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
++    private static readonly Dictionary<string, LinkedListNode<(string Hash, Bitmap Bitmap)>> _blurCache = new(StringComparer.Ordinal);
++    private static readonly LinkedList<(string Hash, Bitmap Bitmap)> _blurLru = new();
++
++    private static readonly IBrush _defaultFavoriteBrush = new SolidColorBrush(Color.Parse("#EF4444"));
++    private static readonly IBrush _defaultBadgeBrush = new SolidColorBrush(Color.Parse("#00A4DC"));
++    private static readonly IBrush _defaultRangeFillBrush = new SolidColorBrush(Color.Parse("#00A4DC"));
++    private static readonly IBrush _defaultProgressTrackBrush = new SolidColorBrush(Color.FromArgb(0x66, 0x00, 0x00, 0x00));
++    private static readonly Typeface _badgeTypeface = new(FontFamily.Default, weight: FontWeight.Bold);
++    private static readonly StreamGeometry _heartGeometry = CreateHeartGeometry();
++    private static readonly StreamGeometry _checkmarkGeometry = CreateCheckmarkGeometry();
++    private static readonly Pen _checkmarkPen = new(Brushes.White, 2.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
++
++    private IImageLease? _imageLease;
++    private CancellationTokenSource? _loadCts;
++    private string? _loadedUrl;
++
++    private Bitmap? _blurBitmap;
++    private string? _blurHashLoaded;
++    private CancellationTokenSource? _blurCts;
++
++    static CardArtwork()
++    {
++        AffectsRender<CardArtwork>(
++            ImageUrlProperty,
++            BlurHashProperty,
++            ProgressProperty,
++            IsFavoriteProperty,
++            IsPlayedProperty,
++            UnplayedCountProperty);
++        IsHitTestVisibleProperty.OverrideDefaultValue<CardArtwork>(false);
++    }
++
++    /// <summary>
++    /// Gets or sets the artwork image URL.
++    /// </summary>
++    public string? ImageUrl
++    {
++        get => GetValue(ImageUrlProperty);
++        set => SetValue(ImageUrlProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets the blurhash placeholder shown while the image loads.
++    /// </summary>
++    public string? BlurHash
++    {
++        get => GetValue(BlurHashProperty);
++        set => SetValue(BlurHashProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets the playback progress in the range 0..1.
++    /// </summary>
++    public double? Progress
++    {
++        get => GetValue(ProgressProperty);
++        set => SetValue(ProgressProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets a value indicating whether the item is marked favorite.
++    /// </summary>
++    public bool IsFavorite
++    {
++        get => GetValue(IsFavoriteProperty);
++        set => SetValue(IsFavoriteProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets a value indicating whether the item has been played.
++    /// </summary>
++    public bool IsPlayed
++    {
++        get => GetValue(IsPlayedProperty);
++        set => SetValue(IsPlayedProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets the unplayed item count badge.
++    /// </summary>
++    public int? UnplayedCount
++    {
++        get => GetValue(UnplayedCountProperty);
++        set => SetValue(UnplayedCountProperty, value);
++    }
++
++    /// <inheritdoc />
++    public override void Render(DrawingContext context)
++    {
++        var rect = new Rect(Bounds.Size);
++        if (rect.Width <= 0 || rect.Height <= 0)
++        {
++            return;
++        }
++
++        if (_imageLease?.Image is { } image && image.Size.Width > 0 && image.Size.Height > 0)
++        {
++            var srcRect = ComputeUniformToFillSourceRect(image.Size, rect.Size);
++            using (context.PushRenderOptions(_renderOptions))
++            {
++                context.DrawImage(image, srcRect, rect);
++            }
++        }
++        else if (_blurBitmap is { } blur)
++        {
++            using (context.PushRenderOptions(_renderOptions))
++            {
++                context.DrawImage(blur, new Rect(blur.Size), rect);
++            }
++        }
++
++        if (IsFavorite)
++        {
++            var favoriteBrush = GetThemeBrush("FavoriteBrush", _defaultFavoriteBrush);
++            using (context.PushTransform(Matrix.CreateTranslation(8, 8)))
++            {
++                context.DrawGeometry(favoriteBrush, null, _heartGeometry);
++            }
++        }
++
++        if (IsPlayed)
++        {
++            var badgeBrush = GetThemeBrush("BadgeBrush", _defaultBadgeBrush);
++            var onBadgeBrush = GetThemeBrush("OnBadgeBrush", Brushes.White);
++            var circleRect = new Rect(rect.Width - 32, 8, 24, 24);
++            context.DrawEllipse(badgeBrush, null, circleRect.Center, 12, 12);
++
++            var checkPen = ReferenceEquals(onBadgeBrush, Brushes.White)
++                ? _checkmarkPen
++                : new Pen(onBadgeBrush, 2.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
++            using (context.PushTransform(Matrix.CreateTranslation(circleRect.Center.X, circleRect.Center.Y)))
++            {
++                context.DrawGeometry(null, checkPen, _checkmarkGeometry);
++            }
++        }
++        else if (UnplayedCount is > 0 and var count)
++        {
++            var badgeBrush = GetThemeBrush("BadgeBrush", _defaultBadgeBrush);
++            var onBadgeBrush = GetThemeBrush("OnBadgeBrush", Brushes.White);
++            var text = new FormattedText(
++                count.ToString(CultureInfo.CurrentCulture),
++                CultureInfo.CurrentCulture,
++                FlowDirection.LeftToRight,
++                _badgeTypeface,
++                12,
++                onBadgeBrush);
++
++            var pillWidth = Math.Max(24, Math.Ceiling(text.Width) + 14);
++            var pillRect = new Rect(rect.Width - 8 - pillWidth, 8, pillWidth, 24);
++            context.DrawRectangle(badgeBrush, null, new RoundedRect(pillRect, 12));
++
++            var textX = pillRect.X + ((pillRect.Width - text.Width) * 0.5);
++            var textY = pillRect.Y + ((pillRect.Height - text.Height) * 0.5);
++            context.DrawText(text, new Point(textX, textY));
++        }
++
++        if (Progress is > 0 and var progress)
++        {
++            var trackWidth = Math.Max(0, rect.Width - 16);
++            if (trackWidth > 0)
++            {
++                var trackRect = new Rect(8, rect.Height - 12, trackWidth, 4);
++                var trackBrush = GetThemeBrush("ProgressTrackBrush", _defaultProgressTrackBrush);
++                var fillBrush = GetThemeBrush("RangeFillBrush", _defaultRangeFillBrush);
++                context.DrawRectangle(trackBrush, null, new RoundedRect(trackRect, 2));
++
++                var fillWidth = trackWidth * Math.Clamp(progress, 0, 1);
++                if (fillWidth > 0)
++                {
++                    context.DrawRectangle(fillBrush, null, new RoundedRect(new Rect(8, rect.Height - 12, fillWidth, 4), 2));
++                }
++            }
++        }
++    }
++
++    /// <inheritdoc />
++    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
++    {
++        base.OnAttachedToVisualTree(e);
++
++        if (_imageLease is null)
++        {
++            if (!string.IsNullOrEmpty(ImageUrl))
++            {
++                StartLoadImage(ImageUrl);
++            }
++            else if (!string.IsNullOrEmpty(BlurHash))
++            {
++                StartLoadBlurHash(BlurHash);
++            }
++        }
++    }
++
++    /// <inheritdoc />
++    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
++    {
++        CancelImageLoad();
++        CancelBlurLoad();
++        ReleaseImageLease();
++        _blurBitmap = null;
++        _blurHashLoaded = null;
++        base.OnDetachedFromVisualTree(e);
++    }
++
++    /// <inheritdoc />
++    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
++    {
++        base.OnPropertyChanged(change);
++
++        if (!this.IsAttachedToVisualTree())
++        {
++            return;
++        }
++
++        if (change.Property == ImageUrlProperty)
++        {
++            StartLoadImage(ImageUrl);
++        }
++        else if (change.Property == BlurHashProperty && _imageLease is null)
++        {
++            StartLoadBlurHash(BlurHash);
++        }
++    }
++
++    private void StartLoadImage(string? url)
++    {
++        if (string.Equals(url, _loadedUrl, StringComparison.Ordinal) && _imageLease is not null)
++        {
++            return;
++        }
++
++        CancelImageLoad();
++        ReleaseImageLease();
++
++        if (string.IsNullOrEmpty(url) || !this.IsAttachedToVisualTree() || ImageLoader.AsyncImageLoader is null)
++        {
++            if (this.IsAttachedToVisualTree())
++            {
++                StartLoadBlurHash(BlurHash);
++            }
++
++            InvalidateVisual();
++            return;
++        }
++
++        LoadImageAsync(url).SafeFireAndForget();
++    }
++
++    private async Task LoadImageAsync(string url)
++    {
++        var cts = new CancellationTokenSource();
++        _loadCts = cts;
++        try
++        {
++            if (ImageLoader.AsyncImageLoader is not { } loader)
++            {
++                return;
++            }
++
++            var loadTask = loader.LoadAsync(new ImageLoadRequest(url, null, null), cts.Token);
++            IImageLease? lease;
++            if (loadTask.IsCompletedSuccessfully)
++            {
++                // Synchronous RAM-cache hit: skip BlurHash decoding completely.
++                lease = loadTask.Result;
++            }
++            else
++            {
++                StartLoadBlurHash(BlurHash);
++                lease = await loadTask.ConfigureAwait(true);
++            }
++
++            if (cts.IsCancellationRequested
++                || !this.IsAttachedToVisualTree()
++                || !string.Equals(url, ImageUrl, StringComparison.Ordinal))
++            {
++                lease?.Dispose();
++                return;
++            }
++
++            ReleaseImageLease();
++            _imageLease = lease;
++            _loadedUrl = url;
++            _blurBitmap = null;
++            _blurHashLoaded = null;
++            CancelBlurLoad();
++            InvalidateVisual();
++        }
++        catch (OperationCanceledException)
++        {
++            // Cancelled due to card recycling or detaching.
++        }
++        catch (Exception)
++        {
++            // Leave the placeholder visible if an image fails to load.
++        }
++        finally
++        {
++            if (ReferenceEquals(_loadCts, cts))
++            {
++                _loadCts = null;
++            }
++
++            cts.Dispose();
++        }
++    }
++
++    private void StartLoadBlurHash(string? hash)
++    {
++        if (_imageLease is not null || string.IsNullOrEmpty(hash) || !this.IsAttachedToVisualTree())
++        {
++            CancelBlurLoad();
++            _blurBitmap = null;
++            _blurHashLoaded = null;
++            return;
++        }
++
++        if (string.Equals(hash, _blurHashLoaded, StringComparison.Ordinal) && _blurBitmap is not null)
++        {
++            return;
++        }
++
++        if (GetCachedBlurHash(hash) is { } cached)
++        {
++            CancelBlurLoad();
++            _blurBitmap = cached;
++            _blurHashLoaded = hash;
++            InvalidateVisual();
++            return;
++        }
++
++        CancelBlurLoad();
++        _blurBitmap = null;
++        _blurHashLoaded = null;
++
++        DecodeBlurHashAsync(hash).SafeFireAndForget();
++    }
++
++    private async Task DecodeBlurHashAsync(string hash)
++    {
++        var cts = new CancellationTokenSource();
++        _blurCts = cts;
++        try
++        {
++            var token = cts.Token;
++            var pixels = await Task.Run(
++                () =>
++                {
++                    token.ThrowIfCancellationRequested();
++                    var buffer = new byte[BlurHashSize * BlurHashSize * 4];
++                    return BlurHashDecoder.TryDecode(hash, BlurHashSize, BlurHashSize, buffer) ? buffer : null;
++                },
++                token).ConfigureAwait(true);
++
++            if (pixels is null
++                || token.IsCancellationRequested
++                || _imageLease is not null
++                || !this.IsAttachedToVisualTree()
++                || !string.Equals(hash, BlurHash, StringComparison.Ordinal))
++            {
++                return;
++            }
++
++            var bitmap = GetCachedBlurHash(hash);
++            if (bitmap is null)
++            {
++                var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
++                try
++                {
++                    bitmap = new Bitmap(
++                        PixelFormat.Bgra8888,
++                        AlphaFormat.Opaque,
++                        handle.AddrOfPinnedObject(),
++                        new PixelSize(BlurHashSize, BlurHashSize),
++                        _dpi,
++                        BlurHashSize * 4);
++                }
++                finally
++                {
++                    handle.Free();
++                }
++
++                AddBlurHashToCache(hash, bitmap);
++            }
++
++            _blurBitmap = bitmap;
++            _blurHashLoaded = hash;
++            InvalidateVisual();
++        }
++        catch (OperationCanceledException)
++        {
++            // Cancelled before decode finished.
++        }
++        finally
++        {
++            if (ReferenceEquals(_blurCts, cts))
++            {
++                _blurCts = null;
++            }
++
++            cts.Dispose();
++        }
++    }
++
++    private void CancelImageLoad()
++    {
++        if (_loadCts is { } cts)
++        {
++            _loadCts = null;
++            cts.Cancel();
++        }
++    }
++
++    private void CancelBlurLoad()
++    {
++        if (_blurCts is { } cts)
++        {
++            _blurCts = null;
++            cts.Cancel();
++        }
++    }
++
++    private void ReleaseImageLease()
++    {
++        _loadedUrl = null;
++        if (_imageLease is { } lease)
++        {
++            _imageLease = null;
++            lease.Dispose();
++        }
++    }
++
++    private static Bitmap? GetCachedBlurHash(string hash)
++    {
++        if (_blurCache.TryGetValue(hash, out var node))
++        {
++            _blurLru.Remove(node);
++            _blurLru.AddFirst(node);
++            return node.Value.Bitmap;
++        }
++
++        return null;
++    }
++
++    private static void AddBlurHashToCache(string hash, Bitmap bitmap)
++    {
++        _blurCache[hash] = _blurLru.AddFirst((hash, bitmap));
++        if (_blurLru.Count > BlurCacheSize)
++        {
++            _blurCache.Remove(_blurLru.Last!.Value.Hash);
++            _blurLru.RemoveLast();
++        }
++    }
++
++    private static Rect ComputeUniformToFillSourceRect(Size imageSize, Size targetSize)
++    {
++        var scale = Math.Max(targetSize.Width / imageSize.Width, targetSize.Height / imageSize.Height);
++        var srcWidth = Math.Min(imageSize.Width, targetSize.Width / scale);
++        var srcHeight = Math.Min(imageSize.Height, targetSize.Height / scale);
++        var srcX = (imageSize.Width - srcWidth) * 0.5;
++        var srcY = (imageSize.Height - srcHeight) * 0.5;
++        return new Rect(srcX, srcY, srcWidth, srcHeight);
++    }
++
++    private static IBrush GetThemeBrush(string key, IBrush fallback)
++    {
++        var app = Application.Current;
++        return app is not null && app.TryGetResource(key, app.ActualThemeVariant, out var value) && value is IBrush brush
++            ? brush
++            : fallback;
++    }
++
++    private static StreamGeometry CreateHeartGeometry()
++    {
++        var geometry = new StreamGeometry();
++        using var ctx = geometry.Open();
++        ctx.BeginFigure(new Point(10, 17.4), isFilled: true);
++        ctx.CubicBezierTo(new Point(8.7, 16.2), new Point(1.6, 10.6), new Point(1.6, 6.2));
++        ctx.CubicBezierTo(new Point(1.6, 3.6), new Point(3.6, 1.8), new Point(6.0, 1.8));
++        ctx.CubicBezierTo(new Point(7.6, 1.8), new Point(9.1, 2.6), new Point(10.0, 4.0));
++        ctx.CubicBezierTo(new Point(10.9, 2.6), new Point(12.4, 1.8), new Point(14.0, 1.8));
++        ctx.CubicBezierTo(new Point(16.4, 1.8), new Point(18.4, 3.6), new Point(18.4, 6.2));
++        ctx.CubicBezierTo(new Point(18.4, 10.6), new Point(11.3, 16.2), new Point(10, 17.4));
++        ctx.EndFigure(isClosed: true);
++        return geometry;
++    }
++
++    private static StreamGeometry CreateCheckmarkGeometry()
++    {
++        var geometry = new StreamGeometry();
++        using var ctx = geometry.Open();
++        ctx.BeginFigure(new Point(-4.2, 0.2), isFilled: false);
++        ctx.LineTo(new Point(-1.2, 3.4));
++        ctx.LineTo(new Point(4.6, -3.0));
++        ctx.EndFigure(isClosed: false);
++        return geometry;
++    }
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 22:31:40.547894747 +1100
@@ -1457,21 +2109,6 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +        InvalidateVisual();
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs
---- /tmp/b05-upstream/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Converters/JellyfinConverters.cs	2026-12-16 14:26:48.488695959 +1100
-@@ -111,6 +111,11 @@
-     public static IValueConverter SelectedOpacity { get; } = new FuncValueConverter<bool, double>(selected => selected ? 1 : 0);
- 
-     /// <summary>
-+    /// Gets the converter returning 1 when a value is null and 0 once populated, hiding placeholders without invalidating layout.
-+    /// </summary>
-+    public static IValueConverter NullOpacity { get; } = new FuncValueConverter<object?, double>(value => value is null ? 1 : 0);
-+
-+    /// <summary>
-     /// Gets the converter returning an error border thickness.
-     /// </summary>
-     public static IValueConverter ErrorBorder { get; } = new FuncValueConverter<bool, Thickness>(isError => isError ? new Thickness(1) : new Thickness(0));
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/FluentIconReferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-12-16 14:25:56.316072165 +1100
@@ -1650,7 +2287,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      </Thickness>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 14:26:48.494695916 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 17:32:56.247768605 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -1667,21 +2304,75 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
                          Classes="card-frame">
                      <Panel>
                          <TextBlock Margin="8"
-@@ -30,8 +31,11 @@
+@@ -29,61 +30,12 @@
+                                    TextAlignment="Center"
                                     TextTrimming="CharacterEllipsis"
                                     TextWrapping="Wrap" />
-                         <controls:BlurHashImage Hash="{Binding ImageBlurHash}"
+-                        <controls:BlurHashImage Hash="{Binding ImageBlurHash}"
 -                                                IsVisible="{Binding HasImage}" />
 -                        <Image asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
-+                                                Opacity="{Binding #CardImage.Source, Converter={x:Static conv:JellyfinConverters.NullOpacity}}" />
-+                        <Image Name="CardImage"
-+                               Width="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardWidth}}"
-+                               Height="{Binding Shape, Converter={x:Static conv:JellyfinConverters.CardHeight}}"
-+                               asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
-                                IsVisible="{Binding HasImage}"
-                                Stretch="UniformToFill" />
- 
-@@ -96,6 +100,54 @@
+-                               IsVisible="{Binding HasImage}"
+-                               Stretch="UniformToFill" />
+-
+-                        <!--  State indicators  -->
+-                        <icons:FluentIcon Width="22"
+-                                          Height="22"
+-                                          Margin="8"
+-                                          HorizontalAlignment="Left"
+-                                          VerticalAlignment="Top"
+-                                          Foreground="{DynamicResource FavoriteBrush}"
+-                                          IsVisible="{Binding IsFavorite}"
+-                                          Size="Size20"
+-                                          Style="Filled"
+-                                          Symbol="Heart" />
+-                        <Border Width="24"
+-                                Height="24"
+-                                Margin="8"
+-                                HorizontalAlignment="Right"
+-                                VerticalAlignment="Top"
+-                                Background="{DynamicResource BadgeBrush}"
+-                                CornerRadius="{DynamicResource RadiusCircle}"
+-                                IsVisible="{Binding IsPlayed}">
+-                            <icons:FluentIcon Width="14"
+-                                              Height="14"
+-                                              Foreground="{DynamicResource OnBadgeBrush}"
+-                                              Size="Size16"
+-                                              Style="Filled"
+-                                              Symbol="Checkmark" />
+-                        </Border>
+-                        <Border Height="24"
+-                                MinWidth="24"
+-                                Margin="8"
+-                                Padding="8,0"
+-                                HorizontalAlignment="Right"
+-                                VerticalAlignment="Top"
+-                                Background="{DynamicResource BadgeBrush}"
+-                                CornerRadius="{DynamicResource RadiusCircle}"
+-                                IsVisible="{Binding HasUnplayedCount}">
+-                            <TextBlock HorizontalAlignment="Center"
+-                                       VerticalAlignment="Center"
+-                                       FontSize="{DynamicResource FontSizeXs}"
+-                                       FontWeight="Bold"
+-                                       Foreground="{DynamicResource OnBadgeBrush}"
+-                                       Text="{Binding UnplayedCount}" />
+-                        </Border>
+-                        <ProgressBar Margin="8,0,8,8"
+-                                     VerticalAlignment="Bottom"
+-                                     Classes="seek"
+-                                     IsVisible="{Binding HasProgress}"
+-                                     Maximum="1"
+-                                     Minimum="0"
+-                                     Value="{Binding Progress, TargetNullValue=0, FallbackValue=0}" />
++                        <controls:CardArtwork BlurHash="{Binding ImageBlurHash}"
++                                              ImageUrl="{Binding ImageUrl}"
++                                              IsFavorite="{Binding IsFavorite}"
++                                              IsPlayed="{Binding IsPlayed}"
++                                              Progress="{Binding Progress}"
++                                              UnplayedCount="{Binding UnplayedCount}" />
+                         <Border Classes="card-focus" />
+                     </Panel>
+                 </Border>
+@@ -96,6 +48,54 @@
          </Button>
      </DataTemplate>
  
@@ -1692,7 +2383,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
 +                    Command="{Binding Command}"
 +                    CommandParameter="{Binding}">
 +                <StackPanel>
-+                    <Border Height="225"
++                    <Border Width="150"
++                            Height="225"
 +                            Classes="card-frame">
 +                        <Panel>
 +                            <TextBlock Margin="8"
@@ -1702,8 +2394,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
 +                                       Text="{Binding Title}"
 +                                       TextAlignment="Center"
 +                                       TextWrapping="Wrap" />
-+                            <Image asyncImageLoader:ImageLoader.Source="{Binding PosterUrl}"
-+                                   Stretch="UniformToFill" />
++                            <controls:CardArtwork ImageUrl="{Binding PosterUrl}" />
 +                        </Panel>
 +                    </Border>
 +                    <TextBlock Classes="card-title"
@@ -1736,7 +2427,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      <!--  A horizontally scrolling row of cards  -->
      <DataTemplate x:Key="CardRowTemplate"
                    x:DataType="models:HomeRowModel">
-@@ -105,6 +157,7 @@
+@@ -105,6 +105,7 @@
                         Classes="h3"
                         Text="{Binding Name}" />
              <ScrollViewer HorizontalScrollBarVisibility="Hidden"
@@ -1987,6 +2678,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
 +    {
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs	2026-12-16 17:33:37.418429471 +1100
+@@ -2,6 +2,7 @@
+ using Avalonia;
+ using Avalonia.Media.Imaging;
+ using Avalonia.Platform;
++using Avalonia.Threading;
+ using SkiaSharp;
+ 
+ namespace Jellyfin.Avalonia.Services;
+@@ -17,7 +18,9 @@
+     public Task<Bitmap> DecodeAsync(ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken = default)
+     {
+         cancellationToken.ThrowIfCancellationRequested();
+-        return Task.FromResult(Decode(encoded));
++        return Dispatcher.UIThread.CheckAccess()
++            ? Task.Run(() => Decode(encoded), cancellationToken)
++            : Task.FromResult(Decode(encoded));
+     }
+ 
+     /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ViewLocator.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/ViewLocator.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ViewLocator.cs	2026-12-06 22:09:14.849895320 +1100
@@ -2151,7 +2864,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                             ItemsSource="{Binding Items}">
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 14:15:27.266693798 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 17:33:08.563666960 +1100
 @@ -1,4 +1,4 @@
 -﻿<UserControl x:Class="Jellyfin.Avalonia.Views.MainView"
 +<UserControl x:Class="Jellyfin.Avalonia.Views.MainView"
@@ -2201,7 +2914,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 -                <Rectangle Fill="{DynamicResource BackdropFilterBrush}" />
 +                <controls:BackdropImage Name="Backdrop" Source="{Binding BackdropUrl}" />
 +                <Rectangle Fill="{DynamicResource BackdropFilterBrush}"
-+                           IsVisible="{Binding #Backdrop.IsCovered}" />
++                           Opacity="{Binding #Backdrop.IsCovered, Converter={x:Static conv:JellyfinConverters.SelectedOpacity}}" />
              </Panel>
  
              <DockPanel>
@@ -6950,6 +7663,26 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    /// <returns>The JPEG bytes, or <c>null</c> if unavailable.</returns>
 +    ValueTask<byte[]?> GetTrickplayTileAsync(Guid itemId, int width, int tileIndex, Guid? mediaSourceId = null, CancellationToken cancellationToken = default);
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationService.cs	2026-12-16 17:31:33.845453329 +1100
+@@ -42,6 +42,16 @@
+         where TViewModel : BaseViewModel;
+ 
+     /// <summary>
++    /// Return to an existing root view model of <typeparamref name="TViewModel"/> if one is at the bottom of the back stack,
++    /// otherwise navigate to a new root instance.
++    /// </summary>
++    /// <param name="parameter">The navigation parameter when creating a new instance.</param>
++    /// <typeparam name="TViewModel">The view model type.</typeparam>
++    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
++    Task ReturnOrNavigateRootAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TViewModel>(object? parameter = null)
++        where TViewModel : BaseViewModel;
++
++    /// <summary>
+     /// Go back to the previous view model.
+     /// </summary>
+     /// <returns><c>true</c> when navigation happened.</returns>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs	2026-12-06 21:32:25.548526456 +1100
@@ -7083,6 +7816,64 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +        }
 +    }
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationService.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationService.cs	2026-12-16 17:31:33.853453262 +1100
+@@ -46,6 +46,54 @@
+         => NavigateInternalAsync<TViewModel>(parameter, clearStack: true);
+ 
+     /// <inheritdoc />
++    public async Task ReturnOrNavigateRootAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TViewModel>(object? parameter = null)
++        where TViewModel : BaseViewModel
++    {
++        var alreadyOnTarget = false;
++        BaseViewModel? target = null;
++        await _applicationService.DispatchAsync(() =>
++        {
++            if (Current is TViewModel)
++            {
++                alreadyOnTarget = true;
++                return;
++            }
++
++            if (_backStack.Count == 0 || _backStack.Last() is not TViewModel)
++            {
++                return;
++            }
++
++            var previous = Current;
++            previous?.OnNavigatedFrom();
++            DisposeViewModel(previous);
++
++            while (_backStack.Count > 1)
++            {
++                DisposeViewModel(_backStack.Pop());
++            }
++
++            target = _backStack.Pop();
++            Current = target;
++            Navigated?.Invoke(this, EventArgs.Empty);
++        }).ConfigureAwait(true);
++
++        if (alreadyOnTarget)
++        {
++            return;
++        }
++
++        if (target is not null)
++        {
++            _logger.LogDebug("Returned to root {ViewModel}", target.GetType().Name);
++            await target.OnNavigatedToAsync(null, NavigationMode.Back).ConfigureAwait(true);
++            return;
++        }
++
++        await NavigateRootAsync<TViewModel>(parameter).ConfigureAwait(true);
++    }
++
++    /// <inheritdoc />
+     public async Task<bool> GoBackAsync()
+     {
+         BaseViewModel? target = null;
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	2026-12-09 01:14:22.705394912 +1100
@@ -7681,9 +8472,56 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +        }
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-16 17:31:33.869453129 +1100
+@@ -192,7 +192,10 @@
+                 try
+                 {
+                     var items = await r.Loader().ConfigureAwait(true);
+-                    r.Row.Items = items;
++                    if (!ItemsEquivalent(r.Row.Items, items))
++                    {
++                        r.Row.Items = items;
++                    }
+                 }
+                 catch (Exception ex)
+                 {
+@@ -213,4 +216,31 @@
+             }
+         }
+     }
++
++    private static bool ItemsEquivalent(IReadOnlyList<ItemCardModel> current, IReadOnlyList<ItemCardModel> next)
++    {
++        if (current.Count != next.Count)
++        {
++            return false;
++        }
++
++        for (var i = 0; i < current.Count; i++)
++        {
++            var a = current[i];
++            var b = next[i];
++            if (a.Id != b.Id
++                || !string.Equals(a.ImageUrl, b.ImageUrl, StringComparison.Ordinal)
++                || !string.Equals(a.Title, b.Title, StringComparison.Ordinal)
++                || !string.Equals(a.Subtitle, b.Subtitle, StringComparison.Ordinal)
++                || a.IsPlayed != b.IsPlayed
++                || a.IsFavorite != b.IsFavorite
++                || a.Progress != b.Progress
++                || a.UnplayedCount != b.UnplayedCount)
++            {
++                return false;
++            }
++        }
++
++        return true;
++    }
+ }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 14:09:12.715599857 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 17:31:33.861453196 +1100
 @@ -55,6 +55,9 @@
      [ObservableProperty]
      private bool _showBackdrop;
@@ -7694,22 +8532,24 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      /// <summary>
      /// Initializes a new instance of the <see cref="MainViewModel"/> class.
      /// </summary>
-@@ -137,6 +140,15 @@
-     }
- 
-     [RelayCommand]
+@@ -132,7 +135,16 @@
+     {
+         if (CurrentPage is not HomeViewModel)
+         {
+-            await _navigationService.NavigateRootAsync<HomeViewModel>().ConfigureAwait(true);
++            await _navigationService.ReturnOrNavigateRootAsync<HomeViewModel>().ConfigureAwait(true);
++        }
++    }
++
++    [RelayCommand]
 +    private async Task GoDiscoverAsync()
 +    {
 +        if (CurrentPage is not DiscoverViewModel)
 +        {
 +            await _navigationService.NavigateAsync<DiscoverViewModel>().ConfigureAwait(true);
-+        }
-+    }
-+
-+    [RelayCommand]
-     private async Task GoSearchAsync()
-     {
-         if (CurrentPage is not SearchViewModel)
+         }
+     }
+ 
 @@ -187,10 +199,12 @@
          ActiveToolbarItem = CurrentPage?.ActiveToolbarItem ?? ToolbarItem.None;
          CanGoBack = _navigationService.CanGoBack;
