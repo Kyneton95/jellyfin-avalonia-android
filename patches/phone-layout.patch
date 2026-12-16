@@ -2261,16 +2261,18 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                                     Text="{Binding ClockText}" />
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-09 01:14:22.700394949 +1100
-@@ -5,6 +5,7 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml.cs	2026-12-16 14:46:35.372866040 +1100
+@@ -4,7 +4,9 @@
+ using Avalonia.Input;
  using Avalonia.Interactivity;
  using Avalonia.Media;
++using Avalonia.Rendering;
  using Jellyfin.Avalonia.Services;
 +using Jellyfin.Mvvm.Services;
  using Jellyfin.Mvvm.ViewModels;
  using Jellyfin.Mvvm.ViewModels.Facades;
  using Microsoft.Extensions.DependencyInjection;
-@@ -16,6 +17,7 @@
+@@ -16,6 +18,7 @@
  /// </summary>
  public partial class MainView : UserControl
  {
@@ -2278,7 +2280,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      private TopLevel? _topLevel;
  
      /// <summary>
-@@ -33,18 +35,45 @@
+@@ -33,18 +36,45 @@
  
      private MainViewModel? ViewModel => DataContext as MainViewModel;
  
@@ -2327,6 +2329,21 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +                // Phones need the width for the third tab; the status bar already shows the time.
 +                clock.IsVisible = !compact;
 +            }
++        }
+     }
+ 
+     /// <inheritdoc />
+@@ -53,6 +83,14 @@
+         base.OnAttachedToVisualTree(e);
+         _topLevel = TopLevel.GetTopLevel(this);
+         _topLevel?.AddHandler(TopLevel.BackRequestedEvent, OnBackRequested);
++
++        // Diagnostic build: FPS counter plus layout and render time graphs, to measure scroll jank on device.
++        if (_topLevel is not null)
++        {
++            _topLevel.RendererDiagnostics.DebugOverlays = RendererDebugOverlays.Fps
++                | RendererDebugOverlays.LayoutTimeGraph
++                | RendererDebugOverlays.RenderTimeGraph;
 +        }
      }
  

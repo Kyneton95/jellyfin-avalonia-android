@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.35 |
+| Version name | 0.1.36 |
 
 Build command (from `src/`):
 
