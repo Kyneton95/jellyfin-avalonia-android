@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.27 |
+| Version name | 0.1.28 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Modernised phone playback UI (0.1.28): credits segments with a next episode now promote directly to the Next Up prompt (even when filler/previews follow the credits) with a secondary "Skip credits" button when post-credits content remains and a dismiss button; the skip button and Next Up card sit in the bottom-right thumb zone (clear of Android's edge-back gesture) with larger tap targets and lift above the seek bar only while the overlay is open; added an optional left-side vertical swipe gesture for per-window screen brightness (with a Settings toggle, no right-side volume swipe) and an overlay Volume/Mute popover synced to Android's media stream; centred Play/Pause and skip transport controls over a top/bottom gradient scrim, added a floating scrub timestamp/chapter preview, cumulative double-tap seek pills, tap-to-toggle remaining time, Ends-at display, speed badge and zoom/speed HUD pills, and changed phone centre double-tap to toggle play/pause instead of leaving fullscreen.
 - Player prompt rendering (0.1.27): the shared Button theme draws every button as a pill with a focus fill; focusing the whole up-next panel made that pill visible through its surface as a two-tone arc. The prompt now uses a normal rounded rectangle, suppresses the focus fill and transform, and draws on an opaque raised surface. The up-next, Finished and interrupted prompts are now single solid surfaces.
 - Player prompt legibility (0.1.26): the up-next, Finished and interrupted panels use an opaque raised surface, so the bright and dark parts of the video behind no longer show through as a two-tone shape.
 - Player robustness (0.1.25): the up-next prompt is one large bottom-right button whose whole surface plays the next item, and phones now use the compact layout in landscape too, so the panel, thumbnail and text fit; a stream that ends well before the item's duration offers a retry from the last position instead of being treated as finished; Back/Close stops playback immediately and reports the stop in the background; audio focus is requested before starting or resuming and a refused request stays paused; the next-up countdown pauses while the app is away; quality/track reloads and interrupted-stream retries keep the exact position; drag seeks no longer double-fire or snap back; and a pending Next/Previous cannot act on a replaced queue.
