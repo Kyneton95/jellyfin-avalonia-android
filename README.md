@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.40 |
+| Version name | 0.1.41 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,10 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Natural, gesture-faithful scroll physics (0.1.41):
+  - Replaced window-averaged release velocity in `SmoothScrollGestureRecognizer` (`ScrollAxisLockBehavior.cs`) with a chronological `20 ms` exit-velocity EMA over recent samples so fast flicks launch at full gesture speed instead of braking against earlier touch-down frames.
+  - Replaced `Friction = 2.2` exponential braking with an analytical viscous-drag + rolling-deceleration curve (`VelocityDrag = 0.85`, `RollingDeceleration = 950`, `MaxFlingVelocity = 14000`, `StopVelocity = 5`) for natural glide distance with a crisp settle.
+  - Reduced drag axis-lock threshold (`AxisLockDistance` `8` → `5` dp, `HorizontalLockRatio` `1.2` → `1.15`) and tuned momentum chaining (`450 ms`, `0.80x`).
 - Zero-reload shelves & fast startup image pipeline (0.1.40): replaced horizontal `ItemsRepeater` on small shelves (Home, Discover, Search's Seerr row) with plain `ItemsControl` (`StackPanel`) because `ItemsRepeater`'s `ViewportManager` was invalidating measure on every vertical scroll frame and tearing down/re-realizing every card when switching tabs; removed `v0.1.39`'s artificial throttles (16 ms row stagger, 4-way decode semaphore, `DiskCached` flash writes) back to a 400-item / 15-minute `RamCached` pipeline; cached `CardArtwork` theme brushes and unplayed badge `FormattedText` across renders; and delayed uncached BlurHash decoding by 120 ms so fast LAN posters skip BlurHash work completely.
 - Smooth initial load, persistent tab switching & debug overlay removal (0.1.39): removed the temporary diagnostic FPS/frame-time overlay; kept all three top-level tabs (`Home`, `Search`, `Seerr`) alive across tab switches in both `NavigationService.SwitchTabAsync` and `MainView` (`Panel`-hosted kept views) so switching between tabs never detaches, re-fetches, or re-realizes views (clearing cleanly on logout/user switch); added a persistent 400-item poster disk + RAM cache (`ImageLoaderPipelineBuilder.DiskCached`); bounded concurrent image decodes to 4 in `PooledBitmapDecoder` so initial bursts don't stall the UI thread; reduced horizontal `ItemsRepeater` cache length to `0.5`; staggered initial Home and Discover row attachment 1 row per frame after parallel API fetches; and stopped `ScrollBackdropTimer` when a kept tab is hidden.
 - Render-only cards, layout-free backdrops & live Home preservation (0.1.38): eliminated the two remaining Home scroll lag spike causes — kept `HomeView` / `HomeViewModel` alive in the root back stack across tab switches via `INavigationService.ReturnOrNavigateRootAsync` and skipped unchanged row reassignments so returning to Home no longer tears down and rebuilds every card row; replaced per-card `BlurHashImage` + `Image` + icon/badge/progress subtrees in `ItemCardTemplate` and `SeerrCardTemplate` with a single layout-free `CardArtwork` control that draws images, badges, and progress directly via `DrawingContext` (with synchronous RAM-cache fast path and off-UI-thread BlurHash decoding); replaced `BackdropImage`'s child `Image` controls with render-only `BackdropLayer` controls and switched `MainView`'s backdrop scrim toggle from `IsVisible` to `Opacity` so backdrop cross-fades never trigger full-window layout passes; and offloaded UI-thread `SkiaImageDecoder.DecodeAsync` calls onto the thread pool. Keeps the temporary FPS/layout/render diagnostic overlay for one more round.

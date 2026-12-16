@@ -62,8 +62,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
      {
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	2026-12-16 14:35:50.548212862 +1100
-@@ -0,0 +1,567 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	2026-12-16 18:25:30.112371822 +1100
+@@ -0,0 +1,596 @@
 +using System.Diagnostics;
 +using Avalonia;
 +using Avalonia.Controls;
@@ -139,21 +139,22 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +
 +    private sealed class SmoothScrollGestureRecognizer : GestureRecognizer
 +    {
-+        private const double AxisLockDistance = 8;
-+        private const double HorizontalLockRatio = 1.2;
++        private const double AxisLockDistance = 5;
++        private const double HorizontalLockRatio = 1.15;
 +        private const double VerticalLockRatio = 0.85;
 +        private const double EdgeEpsilon = 0.5;
 +
-+        // Kinetic fling physics tuned to feel like Android RecyclerView / OverScroller.
-+        private const double Friction = 2.2;
-+        private const double MinFlingVelocity = 60;
-+        private const double MaxFlingVelocity = 9000;
-+        private const double StopVelocity = 12;
++        // Kinetic fling physics tuned for natural Android OverScroller coast and responsive exit velocity.
++        private const double VelocityDrag = 0.85;
++        private const double RollingDeceleration = 950;
++        private const double MinFlingVelocity = 50;
++        private const double MaxFlingVelocity = 14000;
++        private const double StopVelocity = 5;
++        private const double VelocityEmaTimeConstantSeconds = 0.020;
 +        private const long VelocityWindowMs = 100;
-+        private const long RecentVelocityWindowMs = 45;
-+        private const long MaxReleasePauseMs = 120;
-+        private const long MomentumChainWindowMs = 350;
-+        private const double MomentumChainFactor = 0.65;
++        private const long MaxReleasePauseMs = 110;
++        private const long MomentumChainWindowMs = 450;
++        private const double MomentumChainFactor = 0.80;
 +        private const int SampleCapacity = 16;
 +
 +        private readonly ScrollViewer _scrollViewer;
@@ -459,17 +460,31 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +                dt = Math.Min(dt, 0.05);
 +            }
 +
-+            // Analytical integral of v(t) = v0 * e^(-Friction * t) over [0, dt] for frame-rate-independent glide.
-+            var decay = Math.Exp(-Friction * dt);
-+            var distanceFactor = (1.0 - decay) / Friction;
-+            var delta = _inertiaVelocity * distanceFactor;
-+            _inertiaVelocity *= decay;
++            var speed = double.Hypot(_inertiaVelocity.X, _inertiaVelocity.Y);
++            if (speed < StopVelocity)
++            {
++                StopInertia(raiseEndEvent: true);
++                return;
++            }
++
++            // Analytical integral of ds/dt = -(VelocityDrag * s + RollingDeceleration) for natural high-speed glide and crisp settle.
++            var accelRatio = RollingDeceleration / VelocityDrag;
++            var tStop = Math.Log(1.0 + ((VelocityDrag * speed) / RollingDeceleration)) / VelocityDrag;
++            var effectiveDt = Math.Min(dt, tStop);
++            var decay = Math.Exp(-VelocityDrag * effectiveDt);
++            var oneMinusDecay = 1.0 - decay;
++            var distance = ((speed + accelRatio) * (oneMinusDecay / VelocityDrag)) - (accelRatio * effectiveDt);
++            var newSpeed = effectiveDt >= tStop
++                ? 0.0
++                : Math.Max(0.0, (speed * decay) - (accelRatio * oneMinusDecay));
++
++            var delta = _inertiaVelocity * (distance / speed);
++            _inertiaVelocity = newSpeed > 0.0 ? _inertiaVelocity * (newSpeed / speed) : default;
 +
 +            var args = new ScrollGestureEventArgs(_inertiaGestureId, delta);
 +            Target?.RaiseEvent(args);
 +
-+            var remainingSpeed = double.Hypot(_inertiaVelocity.X, _inertiaVelocity.Y);
-+            if (!args.Handled || args.ShouldEndScrollGesture || remainingSpeed < StopVelocity)
++            if (!args.Handled || args.ShouldEndScrollGesture || newSpeed < StopVelocity)
 +            {
 +                StopInertia(raiseEndEvent: true);
 +                return;
@@ -560,7 +575,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +
 +        private TouchSample GetSampleFromNewest(int offsetFromNewest)
 +        {
-+            var index = (_sampleHead - 1 - offsetFromNewest + SampleCapacity * 2) % SampleCapacity;
++            var index = (_sampleHead - 1 - offsetFromNewest + (SampleCapacity * 2)) % SampleCapacity;
 +            return _samples[index];
 +        }
 +
@@ -591,43 +606,57 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +                return default;
 +            }
 +
-+            var wholeVelocity = ComputeWindowVelocity(newestOffset, VelocityWindowMs);
-+            var recentVelocity = ComputeWindowVelocity(newestOffset, RecentVelocityWindowMs);
-+
-+            if (wholeVelocity is { } whole && recentVelocity is { } recent)
-+            {
-+                return (recent * 0.65) + (whole * 0.35);
-+            }
-+
-+            return recentVelocity ?? wholeVelocity ?? default;
-+        }
-+
-+        private Vector? ComputeWindowVelocity(int newestOffset, long windowMs)
-+        {
-+            var newest = GetSampleFromNewest(newestOffset);
-+            var oldest = newest;
++            var windowEndOffset = newestOffset;
 +            for (var i = newestOffset + 1; i < _sampleCount; i++)
 +            {
-+                var candidate = GetSampleFromNewest(i);
-+                var age = newest.TimestampMs - candidate.TimestampMs;
-+                if (age > windowMs)
++                if (newest.TimestampMs - GetSampleFromNewest(i).TimestampMs > VelocityWindowMs)
 +                {
 +                    break;
 +                }
 +
-+                oldest = candidate;
++                windowEndOffset = i;
 +            }
 +
-+            var dtMs = newest.TimestampMs - oldest.TimestampMs;
-+            if (dtMs < 6)
++            var emaVx = 0.0;
++            var emaVy = 0.0;
++            var hasVelocity = false;
++            var previous = GetSampleFromNewest(windowEndOffset);
++
++            for (var i = windowEndOffset - 1; i >= newestOffset; i--)
 +            {
-+                return null;
++                var current = GetSampleFromNewest(i);
++                var dtMs = current.TimestampMs - previous.TimestampMs;
++                if (dtMs <= 0)
++                {
++                    previous = current;
++                    continue;
++                }
++
++                var dtSeconds = dtMs / 1000.0;
++                var instVx = (previous.Position.X - current.Position.X) / dtSeconds;
++                var instVy = (previous.Position.Y - current.Position.Y) / dtSeconds;
++
++                if (!hasVelocity)
++                {
++                    emaVx = instVx;
++                    emaVy = instVy;
++                    hasVelocity = true;
++                }
++                else
++                {
++                    var alpha = 1.0 - Math.Exp(-dtSeconds / VelocityEmaTimeConstantSeconds);
++                    emaVx = (emaVx != 0.0 && instVx != 0.0 && Math.Sign(instVx) != Math.Sign(emaVx))
++                        ? instVx
++                        : emaVx + ((instVx - emaVx) * alpha);
++                    emaVy = (emaVy != 0.0 && instVy != 0.0 && Math.Sign(instVy) != Math.Sign(emaVy))
++                        ? instVy
++                        : emaVy + ((instVy - emaVy) * alpha);
++                }
++
++                previous = current;
 +            }
 +
-+            var dtSeconds = dtMs / 1000.0;
-+            return new Vector(
-+                (oldest.Position.X - newest.Position.X) / dtSeconds,
-+                (oldest.Position.Y - newest.Position.Y) / dtSeconds);
++            return hasVelocity ? new Vector(emaVx, emaVy) : default;
 +        }
 +    }
 +}
@@ -5372,8 +5401,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-16 18:16:01.694850319 +1100
-@@ -3,6 +3,7 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-16 18:20:19.419602009 +1100
+@@ -1,8 +1,9 @@
+-﻿<controls:PageView x:Class="Jellyfin.Avalonia.Views.SearchView"
++<controls:PageView x:Class="Jellyfin.Avalonia.Views.SearchView"
+                    xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
                     xmlns:icons="https://github.com/oneo-me/fluentui-icons-like"
