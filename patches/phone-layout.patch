@@ -13,10 +13,38 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/App.axaml.cs /home/
      /// <inheritdoc />
      public override void Initialize()
      {
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs
+--- ./src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-12-16 13:25:22.818164342 +1100
+@@ -77,14 +77,20 @@
+         if (sender is Button button && e.NavigationMethod is NavigationMethod.Directional or NavigationMethod.Tab)
+         {
+             button.BringIntoView(new Rect(button.Bounds.Size).Inflate(FocusMargin));
++            Focus(sender);
+         }
+-
+-        Focus(sender);
+     }
+ 
+     // PointerEntered also fires when a scrolling row moves a card under a resting pointer, pulling the header
+-    // away from keyboard focus. PointerMoved only fires when the pointer moves.
+-    private static void OnPointerMoved(object? sender, PointerEventArgs e) => Focus(sender);
++    // away from keyboard focus. PointerMoved only fires when the pointer moves, and touch drags are scrolling,
++    // not hovering — focusing cards mid-scroll on a phone would trigger backdrop downloads and cross-fades.
++    private static void OnPointerMoved(object? sender, PointerEventArgs e)
++    {
++        if (e.Pointer.Type == PointerType.Mouse)
++        {
++            Focus(sender);
++        }
++    }
+ 
+     private static void Focus(object? sender)
+     {
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGlow.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropGlow.cs
 --- ./src/Jellyfin.Avalonia/Controls/BackdropGlow.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropGlow.cs	2026-12-07 22:35:51.375503420 +1100
-@@ -0,0 +1,335 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropGlow.cs	2026-12-16 13:25:02.500289155 +1100
+@@ -0,0 +1,333 @@
 +using System.Buffers;
 +using System.Runtime.InteropServices;
 +using Avalonia;
@@ -25,7 +53,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +using Avalonia.Media.Imaging;
 +using Avalonia.Platform;
 +using Avalonia.Threading;
-+using Avalonia.VisualTree;
 +
 +namespace Jellyfin.Avalonia.Controls;
 +
@@ -33,74 +60,36 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +/// The night sky shown behind the interface: an aurora borealis over a purple horizon.
 +/// </summary>
 +/// <remarks>
-+/// <para>
-+/// It shows wherever the backdrop image has nothing to give: on pages without a backdrop, and in the shell behind a
-+/// page while its backdrop is still loading, so leaving a hovered item never falls back to plain black.
-+/// </para>
-+/// <para>
-+/// The sky is painted once into a bitmap the exact size of the window and drawn pixel for pixel, so it stays sharp at
-+/// any size, including a 4K screen in full screen. A new window size is painted a few frames after the size stops
-+/// changing, which keeps a drag of the window border from repainting the sky on every frame.
-+/// </para>
-+/// <para>
-+/// The paint itself is additive, the way light behaves: every band adds its colour to a dark sky instead of painting
-+/// over it, so crossing bands brighten rather than smother each other. Below the skyline a deep night blue fades in,
-+/// so text and cards sit on a calm background while the aurora stays where it can be seen. Nothing is animated: a
-+/// still sky costs a single image while the interface is in use.
-+/// </para>
++/// The sky is painted off the UI thread at a modest resolution (soft aurora bands upscale cleanly on the GPU)
++/// with the lower veil baked directly into the bitmap, avoiding both UI-thread stalls on rotation and per-frame
++/// full-screen gradient overdraw.
 +/// </remarks>
 +public class BackdropGlow : Control
 +{
 +    private const int GrainSeed = 20261207;
++    private const int MaxPaintDimension = 480;
++    private const double StarDensity = 4.5e-5;
 +
-+    // Stars and grain are placed in real pixels, so they look the same whether the screen is 1080 or 4K tall.
-+    private const double StarDensity = 6e-6;
-+
-+    // The sky itself: dark at the top and lighter toward the horizon.
 +    private static readonly Color _skyTop = Color.Parse("#05081A");
 +    private static readonly Color _skyHorizon = Color.Parse("#121C30");
++    private static readonly Color _veilColor = Color.Parse("#0A0E22");
++    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
 +
-+    // Bands of light, painted back to front. Each is a leaning ellipse: where it sits, how far it reaches and how
-+    // strongly it adds light, as fractions of the picture.
 +    private static readonly Band[] _bands =
 +    [
-+        // Green across the top, in the strip the toolbar leaves free.
 +        new(Color.Parse("#22C55E"), CenterX: 0.46, CenterY: 0.0, RadiusX: 0.5, RadiusY: 0.06, Angle: 3, Strength: 0.55),
-+
-+        // A teal tongue of light reaching down behind the header on the left.
 +        new(Color.Parse("#14B8A6"), CenterX: 0.2, CenterY: 0.28, RadiusX: 0.26, RadiusY: 0.18, Angle: 18, Strength: 0.4),
-+
-+        // The violet curtain, the heart of the picture: taller than it is wide, leaning right.
 +        new(Color.Parse("#7C3AED"), CenterX: 0.72, CenterY: 0.34, RadiusX: 0.24, RadiusY: 0.3, Angle: -14, Strength: 0.75),
 +        new(Color.Parse("#A78BFA"), CenterX: 0.62, CenterY: 0.22, RadiusX: 0.18, RadiusY: 0.16, Angle: -14, Strength: 0.4),
-+
-+        // A hint of magenta in the top right corner, as the aurora often shows.
 +        new(Color.Parse("#A21CAF"), CenterX: 0.95, CenterY: 0.08, RadiusX: 0.2, RadiusY: 0.1, Angle: -10, Strength: 0.22),
-+
-+        // Indigo under the left of the sky, so the picture reads purple rather than green.
 +        new(Color.Parse("#4338CA"), CenterX: 0.38, CenterY: 0.3, RadiusX: 0.36, RadiusY: 0.22, Angle: 6, Strength: 0.4),
-+
-+        // A faint glow rising behind the rows.
 +        new(Color.Parse("#312E81"), CenterX: 0.4, CenterY: 0.68, RadiusX: 0.5, RadiusY: 0.22, Angle: 0, Strength: 0.3),
 +    ];
 +
-+    // From the top of the content down: a deep night blue over the lower part of the sky that the header and rows
-+    // occupy, so the noise of the aurora stays above them.
-+    private static readonly LinearGradientBrush _veil = new()
-+    {
-+        StartPoint = new RelativePoint(0.5, 0.16, RelativeUnit.Relative),
-+        EndPoint = new RelativePoint(0.5, 0.52, RelativeUnit.Relative),
-+        GradientStops =
-+        {
-+            new GradientStop(Color.Parse("#0A0E2200"), 0),
-+            new GradientStop(Color.Parse("#0A0E22CC"), 0.4),
-+            new GradientStop(Color.Parse("#0A0E22F2"), 1),
-+        },
-+    };
-+
-+    private WriteableBitmap _sky;
++    private WriteableBitmap? _sky;
 +    private PixelSize _paintSize;
 +    private bool _painting;
++    private bool _attached;
 +
 +    /// <summary>
 +    /// Initializes a new instance of the <see cref="BackdropGlow"/> class.
@@ -110,8 +99,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        IsHitTestVisible = false;
 +        ClipToBounds = true;
 +
-+        // A window's default size; repainted as soon as the layout knows the real one.
-+        _paintSize = new PixelSize(1280, 720);
++        // Paint a tiny placeholder so startup costs <1 ms; the aspect-matched bitmap renders off the UI thread.
++        _paintSize = new PixelSize(160, 90);
 +        _sky = Paint(_paintSize);
 +    }
 +
@@ -127,24 +116,48 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +            return;
 +        }
 +
-+        // Screen space: the drawing context is already scaled by the layout for high density screens.
-+        var size = GetPixelSize();
++        var size = GetTargetSize(width, height);
 +        if (size != _paintSize)
 +        {
-+            // The last sky is stretched over the new size for now; the real one is painted below the render pass.
 +            RequestPaint(size);
 +        }
 +
-+        context.DrawImage(_sky, new Rect(_sky.Size), new Rect(0, 0, width, height));
-+        context.FillRectangle(_veil, new Rect(0, 0, width, height));
++        if (_sky is { } sky)
++        {
++            using (context.PushRenderOptions(_renderOptions))
++            {
++                context.DrawImage(sky, new Rect(sky.Size), new Rect(0, 0, width, height));
++            }
++        }
++    }
++
++    /// <inheritdoc />
++    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
++    {
++        base.OnAttachedToVisualTree(e);
++        _attached = true;
++        if (_sky is null)
++        {
++            _paintSize = new PixelSize(160, 90);
++            _sky = Paint(_paintSize);
++        }
 +    }
 +
 +    /// <inheritdoc />
 +    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
 +    {
-+        _sky.Dispose();
-+        _sky = null!;
++        _attached = false;
++        _sky?.Dispose();
++        _sky = null;
 +        base.OnDetachedFromVisualTree(e);
++    }
++
++    private static PixelSize GetTargetSize(double width, double height)
++    {
++        var scale = Math.Min(1.0, MaxPaintDimension / Math.Max(width, height));
++        return new PixelSize(
++            Math.Max(16, (int)Math.Round(width * scale)),
++            Math.Max(16, (int)Math.Round(height * scale)));
 +    }
 +
 +    private static byte Mix(byte from, byte to, double t) => (byte)(from + ((to - from) * t));
@@ -152,17 +165,28 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +    private static byte Add(byte value, byte color, double light)
 +        => (byte)Math.Min(255, value + (color * light));
 +
-+    // The size of the sky in screen pixels: the layout size scaled up for high density screens.
-+    private PixelSize GetPixelSize()
++    private static double GetVeilAlpha(double yFraction)
 +    {
-+        var scale = TopLevel.GetTopLevel(this) is { RenderScaling: > 0 } top ? top.RenderScaling : 1.0;
-+        var width = Math.Clamp(Bounds.Width * scale, 1, 32767);
-+        var height = Math.Clamp(Bounds.Height * scale, 1, 32767);
-+        return new PixelSize((int)Math.Round(width), (int)Math.Round(height));
++        // Matches the original 3-stop veil: 0 at 0.16, 0.80 at 0.304 (40% of 0.16..0.52), 0.95 at 0.52+.
++        if (yFraction <= 0.16)
++        {
++            return 0;
++        }
++
++        if (yFraction >= 0.52)
++        {
++            return 242.0 / 255.0;
++        }
++
++        var t = (yFraction - 0.16) / (0.52 - 0.16);
++        if (t <= 0.4)
++        {
++            return (t / 0.4) * (204.0 / 255.0);
++        }
++
++        return (204.0 / 255.0) + (((t - 0.4) / 0.6) * (38.0 / 255.0));
 +    }
 +
-+    // Runs from the render pass, which must not start any work that would invalidate the control in turn: it only
-+    // schedules the paint for the next turn of the dispatcher.
 +    private void RequestPaint(PixelSize size)
 +    {
 +        _paintSize = size;
@@ -172,25 +196,37 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        }
 +
 +        _painting = true;
-+        Dispatcher.UIThread.Post(PaintSky, DispatcherPriority.Background);
++        _ = Task.Run(() => PaintOffThreadAsync(size));
 +    }
 +
-+    private void PaintSky()
++    private void PaintOffThreadAsync(PixelSize requested)
 +    {
-+        _painting = false;
++        var bitmap = Paint(requested);
++        Dispatcher.UIThread.Post(
++            () =>
++            {
++                _painting = false;
++                if (!_attached)
++                {
++                    bitmap.Dispose();
++                    return;
++                }
 +
-+        // The size may have changed again while the paint waited its turn: paint the one the layout has now.
-+        var size = GetPixelSize();
-+        if (size == _sky.PixelSize && size == _paintSize)
-+        {
-+            return;
-+        }
++                var previous = _sky;
++                _sky = bitmap;
++                previous?.Dispose();
++                InvalidateVisual();
 +
-+        var was = _sky;
-+        _sky = Paint(size);
-+        _paintSize = size;
-+        was?.Dispose();
-+        InvalidateVisual();
++                if (Bounds.Width > 0 && Bounds.Height > 0)
++                {
++                    var latest = GetTargetSize(Bounds.Width, Bounds.Height);
++                    if (latest != requested)
++                    {
++                        RequestPaint(latest);
++                    }
++                }
++            },
++            DispatcherPriority.Background);
 +    }
 +
 +    private static WriteableBitmap Paint(PixelSize size)
@@ -206,7 +242,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        {
 +            Array.Clear(pixels, 0, stride * height);
 +
-+            // A cold night sky, a touch lighter at the horizon.
 +            for (var y = 0; y < height; y++)
 +            {
 +                var t = (double)y / height;
@@ -231,6 +266,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +
 +            AddStars(pixels, stride, width, height, random);
 +            AddGrain(pixels, stride, width, height, random);
++            ApplyVeil(pixels, stride, width, height);
 +
 +            for (var y = 0; y < height; y++)
 +            {
@@ -245,6 +281,31 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        return bitmap;
 +    }
 +
++    private static void ApplyVeil(byte[] pixels, int stride, int width, int height)
++    {
++        for (var y = 0; y < height; y++)
++        {
++            var alpha = GetVeilAlpha((double)y / height);
++            if (alpha <= 0)
++            {
++                continue;
++            }
++
++            var inv = 1.0 - alpha;
++            var veilB = _veilColor.B * alpha;
++            var veilG = _veilColor.G * alpha;
++            var veilR = _veilColor.R * alpha;
++            var row = y * stride;
++            for (var x = 0; x < width; x++)
++            {
++                var i = row + (x * 4);
++                pixels[i] = (byte)((pixels[i] * inv) + veilB);
++                pixels[i + 1] = (byte)((pixels[i + 1] * inv) + veilG);
++                pixels[i + 2] = (byte)((pixels[i + 2] * inv) + veilR);
++            }
++        }
++    }
++
 +    private static void AddBand(byte[] pixels, int stride, int width, int height, Band band)
 +    {
 +        var radians = band.Angle * Math.PI / 180;
@@ -255,7 +316,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        var cx = band.CenterX * width;
 +        var cy = band.CenterY * height;
 +
-+        // Only the ellipse and its soft fringe are touched.
 +        var reach = Math.Max(rx, ry) * 1.6;
 +        var x0 = Math.Max(0, (int)(cx - reach));
 +        var x1 = Math.Min(width - 1, (int)(cx + reach));
@@ -276,7 +336,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +                    continue;
 +                }
 +
-+                // A soft edge: full in the middle, gone by the fringe. Cubed to keep the core of the band tight.
 +                var falloff = 1 - (d / 1.6);
 +                var light = falloff * falloff * falloff * band.Strength;
 +                var i = (y * stride) + (x * 4);
@@ -287,61 +346,29 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        }
 +    }
 +
-+    // Stars are spread at random through the upper sky, scaled with the area so a bigger window gets more of them
-+    // rather than bigger ones. Each is a few pixels across so it stays a pinprick on a 4K screen.
 +    private static void AddStars(byte[] pixels, int stride, int width, int height, Random random)
 +    {
 +        var count = Math.Max(12, (int)(width * height * StarDensity));
-+        var scale = Math.Sqrt(width * height) / 1448.0;
 +        for (var s = 0; s < count; s++)
 +        {
 +            var x = (int)(random.NextDouble() * width);
 +            var y = (int)(random.NextDouble() * height * 0.45);
 +            var brightness = 0.25 + (random.NextDouble() * 0.65);
-+            var radius = Math.Max(0.6, (0.8 + (random.NextDouble() * 1.1)) * scale);
-+            AddStar(pixels, stride, width, height, x, y, radius, brightness);
-+        }
-+    }
-+
-+    private static void AddStar(byte[] pixels, int stride, int width, int height, int x, int y, double radius, double brightness)
-+    {
-+        var r = (int)Math.Ceiling(radius) + 1;
-+        for (var dy = -r; dy <= r; dy++)
-+        {
-+            for (var dx = -r; dx <= r; dx++)
-+            {
-+                var px = x + dx;
-+                var py = y + dy;
-+                if (px < 0 || py < 0 || px >= width || py >= height)
-+                {
-+                    continue;
-+                }
-+
-+                // A tight core with a soft edge just outside it: a pixel or two of glow, whatever the radius.
-+                var d = Math.Sqrt((dx * dx) + (dy * dy)) / radius;
-+                var light = d <= 1 ? brightness : Math.Max(0, 1 - ((d - 1) / Math.Max(1.0, radius))) * brightness * 0.5;
-+                if (light <= 0)
-+                {
-+                    continue;
-+                }
-+
-+                var i = (py * stride) + (px * 4);
-+                pixels[i] = Add(pixels[i], 0xFF, light);
-+                pixels[i + 1] = Add(pixels[i + 1], 0xF2, light);
-+                pixels[i + 2] = Add(pixels[i + 2], 0xF6, light);
-+            }
++            var i = (y * stride) + (x * 4);
++            pixels[i] = Add(pixels[i], 0xFF, brightness);
++            pixels[i + 1] = Add(pixels[i + 1], 0xF2, brightness);
++            pixels[i + 2] = Add(pixels[i + 2], 0xF6, brightness);
 +        }
 +    }
 +
 +    private static void AddGrain(byte[] pixels, int stride, int width, int height, Random random)
 +    {
-+        // A speck here and there, which saves the soft gradients from looking like plastic.
 +        var count = (int)(width * height / 120.0);
 +        for (var n = 0; n < count; n++)
 +        {
 +            var x = random.Next(width);
 +            var y = random.Next(height);
-+            var light = random.NextDouble() * 0.06;
++            var light = random.NextDouble() * 0.05;
 +            var i = (y * stride) + (x * 4);
 +            pixels[i] = Add(pixels[i], 0xFF, light);
 +            pixels[i + 1] = Add(pixels[i + 1], 0xFF, light);
@@ -349,7 +376,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +        }
 +    }
 +
-+    // One band of aurora: a leaning, soft ellipse that adds its colour to the sky under it.
 +    private sealed record Band(Color Color, double CenterX, double CenterY, double RadiusX, double RadiusY, double Angle, double Strength);
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
@@ -423,6 +449,29 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropIm
 +        IsCovered = _front.Opacity > 0 || _back.Opacity > 0;
      }
  }
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BlurHashImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs
+--- ./src/Jellyfin.Avalonia/Controls/BlurHashImage.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BlurHashImage.cs	2026-12-16 13:25:22.832164257 +1100
+@@ -26,8 +26,8 @@
+     public static readonly StyledProperty<string?> HashProperty =
+         AvaloniaProperty.Register<BlurHashImage, string?>(nameof(Hash));
+ 
+-    // Blurhashes only hold a few low frequency components, so a small bitmap scales up without visible loss.
+-    private const int Size = 32;
++    // Blurhashes only hold 3-4 low frequency components, so 16x16 decodes 4x faster and upscales smoothly.
++    private const int Size = 16;
+ 
+     // Recycled cards rebind constantly while scrolling, so decoded placeholders are reused by hash.
+     private const int CacheSize = 512;
+@@ -36,7 +36,7 @@
+     private static readonly Dictionary<string, LinkedListNode<(string Hash, Bitmap Bitmap)>> _cache = new(StringComparer.Ordinal);
+     private static readonly LinkedList<(string Hash, Bitmap Bitmap)> _lru = new();
+ 
+-    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality };
++    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
+ 
+     private Bitmap? _bitmap;
+ 
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs
 --- ./src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/ChapterMarkers.cs	2026-12-06 22:31:40.547894747 +1100
@@ -639,6 +688,59 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +        return best;
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs
+--- ./src/Jellyfin.Avalonia/Controls/PageView.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-12-16 13:25:33.808096822 +1100
+@@ -4,6 +4,8 @@
+ using Avalonia.Interactivity;
+ using Avalonia.Threading;
+ using Avalonia.VisualTree;
++using Jellyfin.Mvvm.Services;
++using Microsoft.Extensions.DependencyInjection;
+ 
+ namespace Jellyfin.Avalonia.Controls;
+ 
+@@ -52,11 +54,19 @@
+     /// <param name="value">The value.</param>
+     public static void SetIsInitialFocus(Control control, bool value) => control.SetValue(IsInitialFocusProperty, value);
+ 
++    private static bool IsMobile => App.IsInitialized
++        && App.Services.GetService<IDeviceInfo>()?.FormFactor == DeviceFormFactor.Mobile;
++
+     /// <summary>
+     /// Move focus into the page if it isn't already there.
+     /// </summary>
+     public void EnsureFocus()
+     {
++        if (IsMobile)
++        {
++            return;
++        }
++
+         var topLevel = TopLevel.GetTopLevel(this);
+         var focused = topLevel?.FocusManager?.GetFocusedElement() as Visual;
+         if (focused is not null && this.IsVisualAncestorOf(focused))
+@@ -86,7 +96,7 @@
+     /// </summary>
+     public void FocusInitialIfUntouched()
+     {
+-        if (_focusTouched || !this.IsAttachedToVisualTree())
++        if (IsMobile || _focusTouched || !this.IsAttachedToVisualTree())
+         {
+             return;
+         }
+@@ -117,6 +127,11 @@
+     /// </summary>
+     protected void ScheduleFocus()
+     {
++        if (IsMobile)
++        {
++            return;
++        }
++
+         // Content is often populated asynchronously, retry a few times.
+         var attempts = 0;
+         DispatcherTimer.Run(
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/FluentIconReferences.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs
 --- ./src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/FluentIconReferences.cs	2026-12-16 12:22:41.571201594 +1100
@@ -718,16 +820,22 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/MainWindow.cs /home
          // Escape leaves full screen before the shell treats it as back, unless it is closing a popup.
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-02 03:29:51.654182804 +1100
-@@ -152,8 +152,29 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Styles.axaml	2026-12-16 13:25:22.886163925 +1100
+@@ -152,8 +152,35 @@
          <Setter Property="FontWeight" Value="SemiBold" />
      </Style>
  
 -    <!--  Compact layouts hide the browse header  -->
 -    <Style Selector="UserControl.compact ContentControl.browse-header">
-+    <!--  Compact layouts (phones) hide the browse header and tighten the shell  -->
++    <!--  Compact layouts (phones) hide the browse header, tighten the shell, and drop hover/focus card chrome  -->
 +    <Style Selector=".compact ContentControl.browse-header">
 +        <Setter Property="IsVisible" Value="False" />
++    </Style>
++    <Style Selector=".compact Border.card-focus">
++        <Setter Property="IsVisible" Value="False" />
++    </Style>
++    <Style Selector=".compact Border.card-frame">
++        <Setter Property="Transitions" Value="{x:Null}" />
 +    </Style>
 +    <Style Selector=".compact Panel.poster-host">
 +        <Setter Property="IsVisible" Value="False" />
@@ -816,8 +924,20 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Th
      </Thickness>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-06 22:09:21.325678474 +1100
-@@ -96,6 +96,52 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 13:25:22.849164152 +1100
+@@ -30,8 +30,9 @@
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="Wrap" />
+                         <controls:BlurHashImage Hash="{Binding ImageBlurHash}"
+-                                                IsVisible="{Binding HasImage}" />
+-                        <Image asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
++                                                IsVisible="{Binding #CardImage.Source, Converter={x:Static ObjectConverters.IsNull}}" />
++                        <Image Name="CardImage"
++                               asyncImageLoader:ImageLoader.Source="{Binding ImageUrl}"
+                                IsVisible="{Binding HasImage}"
+                                Stretch="UniformToFill" />
+ 
+@@ -96,6 +97,52 @@
          </Button>
      </DataTemplate>
  
@@ -1126,8 +1246,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/ViewLocator.cs /hom
          [typeof(PlayerViewModel)] = () => new PlayerView(),
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml
 --- ./src/Jellyfin.Avalonia/Views/DiscoverView.axaml	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	2026-12-06 22:09:21.325452296 +1100
-@@ -0,0 +1,74 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/DiscoverView.axaml	2026-12-16 13:25:22.874163998 +1100
+@@ -0,0 +1,78 @@
 +<controls:PageView x:Class="Jellyfin.Avalonia.Views.DiscoverView"
 +                   xmlns="https://github.com/avaloniaui"
 +                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1143,9 +1263,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.
 +                   Text="{x:Static strings:Strings.Seerr_Discover}" />
 +        <ScrollViewer Grid.Row="1"
 +                      HorizontalScrollBarVisibility="Disabled">
-+            <ItemsControl Margin="0,0,0,48"
-+                          ItemTemplate="{StaticResource SeerrRowTemplate}"
-+                          ItemsSource="{Binding Rows}" />
++            <ItemsRepeater Margin="0,0,0,48"
++                           ItemTemplate="{StaticResource SeerrRowTemplate}"
++                           ItemsSource="{Binding Rows}">
++                <ItemsRepeater.Layout>
++                    <StackLayout Orientation="Vertical" />
++                </ItemsRepeater.Layout>
++            </ItemsRepeater>
 +        </ScrollViewer>
 +
 +        <!--  Seerr request sheet  -->
@@ -1226,7 +1350,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/DiscoverView.
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml
 --- ./src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-06 22:09:31.088703151 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/HomeView.axaml	2026-12-16 13:25:22.860164084 +1100
 @@ -1,7 +1,9 @@
  <controls:PageView x:Class="Jellyfin.Avalonia.Views.HomeView"
                     xmlns="https://github.com/avaloniaui"
@@ -1237,6 +1361,23 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/HomeView.axam
                     xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
                     xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
                     x:DataType="vm:HomeViewModel">
+@@ -15,9 +17,13 @@
+ 
+         <ScrollViewer Grid.Row="1"
+                       HorizontalScrollBarVisibility="Disabled">
+-            <ItemsControl Margin="0,0,0,48"
+-                          ItemTemplate="{StaticResource CardRowTemplate}"
+-                          ItemsSource="{Binding Rows}" />
++            <ItemsRepeater Margin="0,0,0,48"
++                           ItemTemplate="{StaticResource CardRowTemplate}"
++                           ItemsSource="{Binding Rows}">
++                <ItemsRepeater.Layout>
++                    <StackLayout Orientation="Vertical" />
++                </ItemsRepeater.Layout>
++            </ItemsRepeater>
+         </ScrollViewer>
+ 
+         <ProgressBar Grid.Row="1"
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- ./src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
@@ -1290,8 +1431,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.a
                             ItemsSource="{Binding Items}">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-07 22:35:37.950957725 +1100
-@@ -9,24 +9,48 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 13:25:02.488289229 +1100
+@@ -9,24 +9,51 @@
               xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
               xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
               x:DataType="vm:MainViewModel"
@@ -1322,8 +1463,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      <LayoutTransformControl Name="ScaleHost">
          <Grid>
 -            <!--  Backdrop with a readability scrim  -->
-+            <!--  The night sky: shows on pages without a backdrop, and until a page's backdrop has loaded  -->
-+            <controls:BackdropGlow />
++            <!--  The night sky: hidden during playback or while a backdrop image already covers the screen  -->
++            <Panel IsHitTestVisible="False"
++                   IsVisible="{Binding ShowShellBackground}">
++                <controls:BackdropGlow IsVisible="{Binding !#Backdrop.IsCovered}" />
++            </Panel>
 +
 +            <!--  Backdrop with a readability scrim, over the sky while it has an image to show  -->
              <Panel IsHitTestVisible="False"
@@ -1347,7 +1491,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                        DockPanel.Dock="Top"
                        IsVisible="{Binding ShowToolbar}">
                      <StackPanel Grid.Column="0"
-@@ -45,9 +69,7 @@
+@@ -45,9 +72,7 @@
                                  Classes="icon flat"
                                  Command="{Binding SwitchUserCommand}"
                                  ToolTip.Tip="{x:Static strings:Strings.SwitchUser}">
@@ -1358,7 +1502,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                                  <Panel>
                                      <TextBlock HorizontalAlignment="Center"
                                                 VerticalAlignment="Center"
-@@ -63,14 +85,17 @@
+@@ -63,14 +88,17 @@
  
                      <StackPanel Grid.Column="1"
                                  VerticalAlignment="Center"
@@ -1378,7 +1522,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                      </StackPanel>
  
                      <StackPanel Grid.Column="2"
-@@ -86,8 +111,9 @@
+@@ -86,8 +114,9 @@
                                                Height="24"
                                                Symbol="Settings" />
                          </Button>
@@ -1464,25 +1608,23 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 12:51:21.804997047 +1100
-@@ -15,7 +15,15 @@
-             <Setter Property="Transitions">
-                 <Transitions>
-                     <DoubleTransition Property="Opacity"
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 13:26:17.500828316 +1100
+@@ -11,14 +11,6 @@
+                    x:DataType="vm:PlayerViewModel"
+                    Background="Black">
+     <controls:PageView.Styles>
+-        <Style Selector="Panel#Overlay">
+-            <Setter Property="Transitions">
+-                <Transitions>
+-                    <DoubleTransition Property="Opacity"
 -                                      Duration="0:0:0.2" />
-+                                      Duration="0:0:0.18" />
-+                </Transitions>
-+            </Setter>
-+        </Style>
-+        <Style Selector="Border#BrightnessHud">
-+            <Setter Property="Transitions">
-+                <Transitions>
-+                    <DoubleTransition Property="Opacity"
-+                                      Duration="0:0:0.15" />
-                 </Transitions>
-             </Setter>
-         </Style>
-@@ -31,16 +39,368 @@
+-                </Transitions>
+-            </Setter>
+-        </Style>
+         <Style Selector="Button.player">
+             <Setter Property="Background" Value="Transparent" />
+             <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
+@@ -31,16 +23,368 @@
              <Setter Property="Foreground" Value="{DynamicResource OnImageDisabledBrush}" />
          </Style>
          <Style Selector="Button.player icons|FluentIcon">
@@ -1634,7 +1776,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="BorderBrush" Value="#55FFFFFF" />
 +            <Setter Property="BorderThickness" Value="1" />
 +        </Style>
-+        <Style Selector=".overlay-open Button#SkipSegmentButton">
++        <Style Selector="Button#SkipSegmentButton.overlay-open">
 +            <Setter Property="Margin" Value="48,0,48,136" />
 +        </Style>
 +
@@ -1709,7 +1851,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="MinHeight" Value="48" />
 +            <Setter Property="Padding" Value="22,12" />
 +        </Style>
-+        <Style Selector=".compact .overlay-open Button#SkipSegmentButton">
++        <Style Selector=".compact Button#SkipSegmentButton.overlay-open">
 +            <Setter Property="Margin" Value="24,0,28,108" />
 +        </Style>
 +
@@ -1734,7 +1876,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="MinWidth" Value="300" />
 +            <Setter Property="MaxWidth" Value="400" />
 +        </Style>
-+        <Style Selector=".overlay-open Border#NextUpPanel">
++        <Style Selector="Border#NextUpPanel.overlay-open">
 +            <Setter Property="Margin" Value="48,0,48,136" />
 +        </Style>
 +        <Style Selector=".compact Border#NextUpPanel">
@@ -1743,7 +1885,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="MinWidth" Value="260" />
 +            <Setter Property="MaxWidth" Value="360" />
 +        </Style>
-+        <Style Selector=".compact .overlay-open Border#NextUpPanel">
++        <Style Selector=".compact Border#NextUpPanel.overlay-open">
 +            <Setter Property="Margin" Value="24,0,28,96" />
 +        </Style>
 +        <Style Selector="Button.nextup-primary">
@@ -1815,10 +1957,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        </Style>
 +        <Style Selector=".compact TextBlock#NextUpSubtitle">
 +            <Setter Property="MaxLines" Value="1" />
-         </Style>
--        <Style Selector="Button.player.large icons|FluentIcon">
--            <Setter Property="Width" Value="40" />
--            <Setter Property="Height" Value="40" />
++        </Style>
 +
 +        <Style Selector="Border#FinishedPanel">
 +            <Setter Property="HorizontalAlignment" Value="Center" />
@@ -1834,7 +1973,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Padding" Value="14" />
 +            <Setter Property="MinWidth" Value="0" />
 +            <Setter Property="MaxWidth" Value="420" />
-+        </Style>
+         </Style>
+-        <Style Selector="Button.player.large icons|FluentIcon">
+-            <Setter Property="Width" Value="40" />
+-            <Setter Property="Height" Value="40" />
 +        <Style Selector="Border#InterruptedPanel">
 +            <Setter Property="HorizontalAlignment" Value="Center" />
 +            <Setter Property="VerticalAlignment" Value="Center" />
@@ -1857,7 +1999,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <!--  Audio: artwork over a blurred backdrop  -->
          <Panel IsVisible="{Binding !IsVideo}">
              <controls:BackdropImage Source="{Binding BackdropUrl}" />
-@@ -73,7 +433,7 @@
+@@ -73,7 +417,7 @@
                          IsHitTestVisible="False"
                          IsVisible="{Binding IsVideo}" />
  
@@ -1866,15 +2008,39 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <Border Name="InputLayer"
                  Background="Transparent" />
  
-@@ -86,203 +446,520 @@
+@@ -84,205 +428,545 @@
+                      IsIndeterminate="True"
+                      IsVisible="{Binding IsBuffering}" />
  
-         <!--  Controls overlay  -->
+-        <!--  Controls overlay  -->
++        <!--  Controls overlay: IsVisible avoids full-screen SaveLayer fades and hidden layout ticks  -->
          <Panel Name="Overlay"
 -               IsHitTestVisible="{Binding IsOverlayVisible}"
-+               IsHitTestVisible="True"
-                Opacity="{Binding IsOverlayVisible, Converter={x:Static conv:JellyfinConverters.SelectedOpacity}}">
-             <Rectangle Fill="{DynamicResource PlayerScrimBrush}"
-                        IsHitTestVisible="False" />
+-               Opacity="{Binding IsOverlayVisible, Converter={x:Static conv:JellyfinConverters.SelectedOpacity}}">
+-            <Rectangle Fill="{DynamicResource PlayerScrimBrush}"
+-                       IsHitTestVisible="False" />
++               IsVisible="{Binding IsOverlayVisible}">
++            <!--  Top and bottom scrim strips only, keeping the center of the video overdraw-free  -->
++            <Rectangle Height="108"
++                       VerticalAlignment="Top"
++                       IsHitTestVisible="False">
++                <Rectangle.Fill>
++                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
++                        <GradientStop Offset="0" Color="#B0000000" />
++                        <GradientStop Offset="1" Color="#00000000" />
++                    </LinearGradientBrush>
++                </Rectangle.Fill>
++            </Rectangle>
++            <Rectangle Height="124"
++                       VerticalAlignment="Bottom"
++                       IsHitTestVisible="False">
++                <Rectangle.Fill>
++                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
++                        <GradientStop Offset="0" Color="#00000000" />
++                        <GradientStop Offset="1" Color="#C0000000" />
++                    </LinearGradientBrush>
++                </Rectangle.Fill>
++            </Rectangle>
  
 -            <!--  Title  -->
 -            <Grid Margin="48,32,48,0"
@@ -2279,8 +2445,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                            Margin="6,0,0,0"
 +                            VerticalAlignment="Center"
 +                            Classes="player-time"
-+                            Command="{Binding ToggleRemainingTimeCommand}"
-+                            Content="{Binding DurationOrRemainingText}" />
++                            Command="{Binding ToggleRemainingTimeCommand}">
++                        <TextBlock Text="{Binding DurationOrRemainingText}" />
++                    </Button>
                  </Grid>
              </StackPanel>
          </Panel>
@@ -2292,7 +2459,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -                    IsVisible="{Binding IsSeekPreviewVisible}"
 -                    Spacing="8">
 -            <ProgressBar Height="6"
-+        <!--  Left-side brightness swipe HUD  -->
++        <!--  Left-side brightness swipe HUD (scaled via RenderTransform so dragging causes zero layout passes)  -->
 +        <Border Name="BrightnessHud"
 +                Margin="32,0,0,0"
 +                Padding="10,12"
@@ -2304,8 +2471,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                BorderThickness="1"
 +                CornerRadius="20"
 +                IsHitTestVisible="False"
-+                IsVisible="False"
-+                Opacity="0">
++                IsVisible="False">
 +            <StackPanel HorizontalAlignment="Center"
 +                        Spacing="10">
 +                <icons:FluentIcon Name="BrightnessIcon"
@@ -2321,10 +2487,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                        ClipToBounds="True"
 +                        CornerRadius="3">
 +                    <Border Name="BrightnessFill"
-+                            Height="55"
++                            Height="110"
 +                            VerticalAlignment="Bottom"
 +                            Background="{DynamicResource AccentBrush}"
-+                            CornerRadius="3" />
++                            CornerRadius="3"
++                            RenderTransformOrigin="50%,100%">
++                        <Border.RenderTransform>
++                            <ScaleTransform ScaleY="0.5" />
++                        </Border.RenderTransform>
++                    </Border>
 +                </Border>
 +                <TextBlock Name="BrightnessPercentText"
 +                           MinWidth="34"
@@ -2528,7 +2699,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <SelectableTextBlock Classes="mono"
                                       FontSize="{DynamicResource FontSizeSm}"
                                       IsVisible="{Binding IsInfoOpen}"
-@@ -317,42 +994,149 @@
+@@ -317,42 +1001,149 @@
              </DockPanel>
          </Border>
  
@@ -2709,7 +2880,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +1145,7 @@
+@@ -361,6 +1152,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
@@ -2719,7 +2890,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
              <StackPanel Spacing="16">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 12:50:56.558113486 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 13:26:17.516828217 +1100
 @@ -1,6 +1,8 @@
  using System.ComponentModel;
 +using System.Globalization;
@@ -2737,15 +2908,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  using Jellyfin.Mvvm.Strings;
  using Jellyfin.Mvvm.ViewModels;
  using Microsoft.Extensions.DependencyInjection;
-@@ -22,9 +25,25 @@
+@@ -22,9 +25,24 @@
  /// </summary>
  public partial class PlayerView : PageView
  {
 +    private const double TouchSlop = 14;
 +    private const double EdgeGestureMargin = 24;
 +    private const double BrightnessZoneFraction = 0.38;
-+    private const double BrightnessTrackHeight = 110;
-+    private const double DoubleTapWindowMs = 260;
++    private const double DoubleTapWindowMs = 185;
 +    private const double SeekChainWindowMs = 700;
 +    private const double DoubleTapMaxDistance = 84;
 +
@@ -2756,14 +2926,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private readonly IBrightnessService _brightnessService;
 +    private readonly ISystemVolumeService _systemVolumeService;
 +    private readonly IDeviceInfo _deviceInfo;
-+    private readonly DispatcherTimer _brightnessFadeTimer;
 +    private readonly DispatcherTimer _brightnessHideTimer;
 +    private readonly DispatcherTimer _singleTapTimer;
++    private readonly ScaleTransform _brightnessFillScale = new(1, 0.5);
 +
      private PlayerViewModel? _viewModel;
      private IMediaPlayer? _attachedPlayer;
      private PlaybackManager? _subscribedManager;
-@@ -32,6 +51,20 @@
+@@ -32,6 +50,21 @@
      private MainView? _transparentShell;
      private IBrush? _shellBackground;
      private bool? _pausedBeforeClick;
@@ -2778,13 +2948,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private bool _touchMovedBeyondSlop;
 +    private bool _isSecondTapDown;
 +    private float _brightnessStart;
++    private int _lastBrightnessPercent = -1;
 +    private Point _pendingTapPos;
 +    private DateTime _seekChainUntil;
 +    private bool? _seekChainForward;
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerView"/> class.
-@@ -41,16 +74,56 @@
+@@ -41,16 +74,46 @@
          InitializeComponent();
          _videoViewFactory = App.Services.GetRequiredService<IVideoViewFactory>();
          _fullScreenService = App.Services.GetRequiredService<IFullScreenService>();
@@ -2793,8 +2964,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        _systemVolumeService = App.Services.GetRequiredService<ISystemVolumeService>();
 +        _deviceInfo = App.Services.GetRequiredService<IDeviceInfo>();
 +
-+        _brightnessFadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
-+        _brightnessHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
++        BrightnessFill.RenderTransform = _brightnessFillScale;
++        _brightnessHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
 +        _singleTapTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DoubleTapWindowMs) };
 +
 +        _singleTapTimer.Tick += (_, _) =>
@@ -2803,20 +2974,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            CommitSingleTouchTap();
 +        };
 +
-+        _brightnessFadeTimer.Tick += (_, _) =>
-+        {
-+            _brightnessFadeTimer.Stop();
-+            BrightnessHud.Opacity = 0;
-+            _brightnessHideTimer.Start();
-+        };
-+
 +        _brightnessHideTimer.Tick += (_, _) =>
 +        {
 +            _brightnessHideTimer.Stop();
-+            if (BrightnessHud.Opacity <= 0.01)
-+            {
-+                BrightnessHud.IsVisible = false;
-+            }
++            BrightnessHud.IsVisible = false;
 +        };
  
          AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
@@ -2842,7 +3003,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          SeekSlider.AddHandler(PointerPressedEvent, (_, _) => _viewModel?.BeginSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerReleasedEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerCaptureLostEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Bubble, handledEventsToo: true);
-@@ -71,6 +144,7 @@
+@@ -71,6 +134,7 @@
          if (_viewModel is not null)
          {
              _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -2850,7 +3011,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          }
  
          UpdateCursor();
-@@ -87,8 +161,14 @@
+@@ -87,8 +151,14 @@
          base.OnAttachedToVisualTree(e);
          SubscribeManager();
          UpdateTransparency();
@@ -2866,11 +3027,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  
          try
          {
-@@ -106,19 +186,45 @@
+@@ -106,19 +176,44 @@
      protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
      {
          // The manager is a singleton, a subscription left behind would keep this page alive.
-+        _brightnessFadeTimer.Stop();
 +        _brightnessHideTimer.Stop();
 +        _singleTapTimer.Stop();
 +        _brightnessService.Reset();
@@ -2916,7 +3076,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      }
  
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-@@ -130,6 +236,7 @@
+@@ -130,6 +225,7 @@
                  if (_subscribedManager is not null)
                  {
                      AttachPlayer(_subscribedManager.Player);
@@ -2924,7 +3084,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  }
              });
          }
-@@ -159,11 +266,23 @@
+@@ -159,11 +255,23 @@
      private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
      {
          if (e.PropertyName is nameof(PlayerViewModel.IsVideo) or nameof(PlayerViewModel.IsOverlayVisible) or nameof(PlayerViewModel.IsMenuOpen)
@@ -2949,7 +3109,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,26 +290,49 @@
+@@ -171,26 +279,49 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -2962,16 +3122,16 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                // Re-apply once playback really starts, in case the first frame appeared before the window
 +                // had focus and the system bars ignored the earlier hide.
 +                EnterImmersiveForVideo();
-                 break;
--            case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
--                Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
++                break;
 +            case nameof(PlayerViewModel.IsNextUpVisible) when useDirectionalFocus && _viewModel?.IsNextUpVisible == true:
 +                Dispatcher.UIThread.Post(() => NextUpPlayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
                  break;
--            case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
+-            case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
+-                Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
 +            case nameof(PlayerViewModel.IsFinishedVisible) when useDirectionalFocus && _viewModel?.IsFinishedVisible == true:
 +                Dispatcher.UIThread.Post(() => ReplayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-+                break;
+                 break;
+-            case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
 +            case nameof(PlayerViewModel.IsInterruptedVisible) when useDirectionalFocus && _viewModel?.IsInterruptedVisible == true:
 +                Dispatcher.UIThread.Post(() => RetryButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
 +                break;
@@ -2998,15 +3158,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private void UpdateOverlayState()
 +    {
 +        var visible = _viewModel?.IsOverlayVisible == true;
-+        // The overlay only takes input while it is on screen; the binding did not apply, so do it here.
-+        Overlay.IsHitTestVisible = visible;
-+        PlayerRoot.Classes.Set("overlay-open", visible);
++        // Scope the class directly to the two floating controls instead of PlayerRoot to avoid full-tree restyling.
++        SkipSegmentButton.Classes.Set("overlay-open", visible);
++        NextUpPanel.Classes.Set("overlay-open", visible);
 +    }
 +
      private void AttachPlayer(IMediaPlayer? player)
      {
          if (ReferenceEquals(player, _attachedPlayer))
-@@ -217,8 +359,26 @@
+@@ -217,8 +348,26 @@
      }
  
      /// <summary>
@@ -3034,7 +3194,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -252,10 +412,19 @@
+@@ -252,10 +401,19 @@
      /// </summary>
      private void UpdateCursor()
      {
@@ -3055,7 +3215,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void FocusMenu()
      {
          var first = MenuItems.GetVisualDescendants().OfType<Button>().FirstOrDefault();
-@@ -271,15 +440,348 @@
+@@ -271,15 +429,352 @@
          }
      }
  
@@ -3154,20 +3314,24 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
 +    private void ShowBrightnessHud(float brightness)
 +    {
-+        _brightnessFadeTimer.Stop();
 +        _brightnessHideTimer.Stop();
-+        BrightnessFill.Height = Math.Clamp(brightness, 0.01f, 1f) * BrightnessTrackHeight;
-+        BrightnessIcon.Symbol = brightness < 0.45f ? FluentIconSymbol.BrightnessLow : FluentIconSymbol.BrightnessHigh;
-+        BrightnessPercentText.Text = string.Create(CultureInfo.CurrentCulture, $"{(int)Math.Round(brightness * 100)}%");
++        var clamped = Math.Clamp(brightness, 0.01f, 1f);
++        var percent = Math.Clamp((int)Math.Round(clamped * 100), 1, 100);
++        if (percent != _lastBrightnessPercent)
++        {
++            _lastBrightnessPercent = percent;
++            _brightnessFillScale.ScaleY = percent / 100.0;
++            BrightnessIcon.Symbol = percent < 45 ? FluentIconSymbol.BrightnessLow : FluentIconSymbol.BrightnessHigh;
++            BrightnessPercentText.Text = string.Create(CultureInfo.CurrentCulture, $"{percent}%");
++        }
++
 +        BrightnessHud.IsVisible = true;
-+        BrightnessHud.Opacity = 1;
 +    }
 +
 +    private void ScheduleBrightnessHudHide()
 +    {
 +        _brightnessHideTimer.Stop();
-+        _brightnessFadeTimer.Stop();
-+        _brightnessFadeTimer.Start();
++        _brightnessHideTimer.Start();
 +    }
 +
 +    private void OnInputPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -3406,7 +3570,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          {
              _viewModel.CloseMenuCommand.Execute(null);
          }
-@@ -300,17 +802,16 @@
+@@ -300,17 +795,16 @@
  
      private void OnInputDoubleTapped(object? sender, TappedEventArgs e)
      {
@@ -3433,7 +3597,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          }
  
          _pausedBeforeClick = null;
-@@ -344,6 +845,23 @@
+@@ -344,6 +838,23 @@
              return;
          }
  
@@ -3457,7 +3621,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -369,17 +887,18 @@
+@@ -369,17 +880,18 @@
          }
  
          // When the controls are hidden the remote controls playback directly, like the Android TV client.
@@ -3479,7 +3643,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                      e.Handled = true;
                      return;
                  case Key.Space:
-@@ -418,7 +937,5 @@
+@@ -418,7 +930,5 @@
  
              e.Handled = true;
          }
@@ -4055,8 +4219,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidAudi
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	2026-12-16 12:22:02.278445744 +1100
-@@ -0,0 +1,115 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBrightnessService.cs	2026-12-16 13:26:17.529828137 +1100
+@@ -0,0 +1,121 @@
 +using Android.Provider;
 +using Android.Views;
 +using Jellyfin.Avalonia.Services;
@@ -4123,7 +4287,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidBrig
 +    /// <inheritdoc />
 +    public void SetBrightness(float value)
 +    {
-+        var clamped = Math.Clamp(value, 0.01f, 1f);
++        // Quantize to 1% steps so 120 Hz touch drags do not flood Android's WindowManager with redundant IPCs.
++        var clamped = MathF.Round(Math.Clamp(value, 0.01f, 1f) * 100f) / 100f;
++        if (_overrideBrightness is { } current && Math.Abs(current - clamped) < 0.005f)
++        {
++            return;
++        }
++
 +        _overrideBrightness = clamped;
 +        Apply(clamped);
 +    }
@@ -6441,8 +6611,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewMode
      /// </summary>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-06 22:09:21.317336244 +1100
-@@ -137,6 +137,15 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 13:25:02.468289352 +1100
+@@ -55,6 +55,9 @@
+     [ObservableProperty]
+     private bool _showBackdrop;
+ 
++    [ObservableProperty]
++    private bool _showShellBackground = true;
++
+     /// <summary>
+     /// Initializes a new instance of the <see cref="MainViewModel"/> class.
+     /// </summary>
+@@ -137,6 +140,15 @@
      }
  
      [RelayCommand]
@@ -6458,9 +6638,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
      private async Task GoSearchAsync()
      {
          if (CurrentPage is not SearchViewModel)
+@@ -187,6 +199,7 @@
+         ActiveToolbarItem = CurrentPage?.ActiveToolbarItem ?? ToolbarItem.None;
+         CanGoBack = _navigationService.CanGoBack;
+         ShowBackdrop = CurrentPage?.UsesBackdrop == true;
++        ShowShellBackground = CurrentPage is not PlayerViewModel;
+ 
+         if (CurrentPage?.UsesBackdrop != true)
+         {
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 12:48:42.110697453 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 13:26:17.485828408 +1100
 @@ -1,5 +1,6 @@
  using System.ComponentModel;
  using System.Globalization;
@@ -6672,7 +6860,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private string? _playbackInfoText;
  
      [ObservableProperty]
-@@ -124,8 +280,18 @@
+@@ -124,8 +280,21 @@
      private ZoomMode _zoomMode;
  
      private int _nextUpRemaining;
@@ -6680,6 +6868,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +    private MediaSegmentDto? _dismissedNextUpSegment;
      private bool _isSeeking;
 +    private bool _hasPendingStepSeek;
++    private long _lastStepSeekSentTick;
++    private int _lastPositionWholeSeconds = -1;
++    private int _lastEndsAtMinuteKey = -1;
 +    private double _seekOriginSeconds;
      private DateTime _seekPreviewUntil;
 +    private DateTime _seekSettleUntil;
@@ -6691,7 +6882,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerViewModel"/> class.
-@@ -136,26 +302,39 @@
+@@ -136,26 +305,39 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="imageUrlService">The image url service.</param>
      /// <param name="backdropService">The backdrop service.</param>
@@ -6732,7 +6923,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          SpeedOptions = _speeds.Select(s => new TrackOption(string.Create(CultureInfo.CurrentCulture, $"{s:0.##}x"), (int)(s * 100), Math.Abs(s - 1f) < 0.01)).ToList();
      }
-@@ -250,9 +429,30 @@
+@@ -250,9 +432,30 @@
      /// </summary>
      public bool HasPlaybackError => !string.IsNullOrEmpty(Manager.ErrorMessage);
  
@@ -6763,7 +6954,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (IsMenuOpen)
          {
              OpenMenu = PlayerMenu.None;
-@@ -285,23 +485,60 @@
+@@ -285,23 +488,60 @@
      }
  
      /// <summary>
@@ -6792,35 +6983,35 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        SeekByStep(forward);
 +
 +        if (IsOverlayVisible || !showBottomBar)
-+        {
+         {
+-            Manager.SkipForward();
 +            IsSeekPreviewVisible = false;
 +            if (IsOverlayVisible)
 +            {
 +                NotifyInteraction();
 +            }
-+        }
-+        else
-         {
--            Manager.SkipForward();
-+            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
-+            IsSeekPreviewVisible = true;
-+        }
-+
-+        var nowTick = Environment.TickCount64;
-+        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
-+        {
-+            _seekAccumulatedSeconds += step;
          }
          else
          {
 -            Manager.SkipBack();
-+            _seekAccumulatedSeconds = step;
-+            _seekAccumulatedForward = forward;
++            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
++            IsSeekPreviewVisible = true;
          }
  
 -        PositionSeconds = Manager.Position.TotalSeconds;
 -        _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
 -        IsSeekPreviewVisible = true;
++        var nowTick = Environment.TickCount64;
++        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
++        {
++            _seekAccumulatedSeconds += step;
++        }
++        else
++        {
++            _seekAccumulatedSeconds = step;
++            _seekAccumulatedForward = forward;
++        }
++
 +        // Give the monotonic timer a 100 ms cushion past the cutoff so it never loses a race and sticks.
 +        _seekFeedbackClearAtTick = nowTick + 850;
 +        SeekFeedbackText = forward
@@ -6832,7 +7023,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -309,8 +546,15 @@
+@@ -309,8 +549,15 @@
      /// </summary>
      public void BeginSeek()
      {
@@ -6849,7 +7040,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -318,7 +562,17 @@
+@@ -318,7 +565,17 @@
      /// </summary>
      public void EndSeek()
      {
@@ -6867,7 +7058,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          Manager.Seek(TimeSpan.FromSeconds(PositionSeconds));
      }
  
-@@ -326,10 +580,17 @@
+@@ -326,10 +583,17 @@
      public void Dispose()
      {
          _overlayTimer.Dispose();
@@ -6885,7 +7076,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <inheritdoc />
-@@ -351,10 +612,25 @@
+@@ -351,10 +615,25 @@
          {
              IsSeekPreviewVisible = false;
          }
@@ -6911,7 +7102,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OnPropertyChanged(nameof(IsMenuOpen));
          OnPropertyChanged(nameof(MenuOptions));
          OnPropertyChanged(nameof(MenuTitle));
-@@ -365,20 +641,63 @@
+@@ -365,26 +644,155 @@
          }
      }
  
@@ -6936,10 +7127,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
      partial void OnPositionSecondsChanged(double value)
      {
-+        UpdateCurrentChapter(value);
-         PositionText = Formatting.FormatDuration(TimeSpan.FromSeconds(value));
-         UpdateEndsAt();
-+        UpdateDurationDisplay();
+-        PositionText = Formatting.FormatDuration(TimeSpan.FromSeconds(value));
+-        UpdateEndsAt();
++        var wholeSeconds = (int)value;
++        if (wholeSeconds != _lastPositionWholeSeconds || _isSeeking)
++        {
++            _lastPositionWholeSeconds = wholeSeconds;
++            UpdateCurrentChapter(value);
++            PositionText = Formatting.FormatDuration(TimeSpan.FromSeconds(wholeSeconds));
++            UpdateEndsAt();
++            UpdateDurationDisplay();
++        }
++
 +        if (_isSeeking)
 +        {
 +            UpdateScrubPreview();
@@ -6970,15 +7169,34 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      partial void OnDurationSecondsChanged(double value)
      {
          DurationText = Formatting.FormatDuration(TimeSpan.FromSeconds(value));
++        _lastEndsAtMinuteKey = -1;
          UpdateEndsAt();
 +        UpdateDurationDisplay();
      }
  
      private void UpdateEndsAt()
-@@ -387,6 +706,70 @@
-         EndsAtText = DurationSeconds > 0 ? Formatting.FormatEndsAt(remaining.Ticks, DateTime.Now) : null;
-     }
- 
+     {
+-        var remaining = TimeSpan.FromSeconds(Math.Max(0, DurationSeconds - PositionSeconds));
+-        EndsAtText = DurationSeconds > 0 ? Formatting.FormatEndsAt(remaining.Ticks, DateTime.Now) : null;
++        if (DurationSeconds <= 0)
++        {
++            EndsAtText = null;
++            _lastEndsAtMinuteKey = -1;
++            return;
++        }
++
++        var remainingSeconds = Math.Max(0, DurationSeconds - PositionSeconds);
++        var endTime = DateTime.Now.AddSeconds(remainingSeconds);
++        var minuteKey = (endTime.Hour * 60) + endTime.Minute;
++        if (minuteKey == _lastEndsAtMinuteKey)
++        {
++            return;
++        }
++
++        _lastEndsAtMinuteKey = minuteKey;
++        EndsAtText = Formatting.FormatEndsAt(TimeSpan.FromSeconds(remainingSeconds).Ticks, DateTime.Now);
++    }
++
 +    private void UpdateDurationDisplay()
 +    {
 +        if (ShowRemainingTime && DurationSeconds > 0)
@@ -7041,12 +7259,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            IsHudStatusVisible = false;
 +            _statusHudClearAtTick = 0;
 +        }
-+    }
-+
+     }
+ 
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-     {
-         switch (e.PropertyName)
-@@ -397,14 +780,12 @@
+@@ -397,14 +805,12 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -7064,7 +7280,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  {
                      PositionSeconds = Manager.Position.TotalSeconds;
                  }
-@@ -412,6 +793,7 @@
+@@ -412,6 +818,7 @@
                  break;
              case nameof(PlaybackManager.Duration):
                  DurationSeconds = Manager.Duration.TotalSeconds;
@@ -7072,7 +7288,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.AudioStreams) or nameof(PlaybackManager.AudioStreamIndex):
                  UpdateAudioOptions();
-@@ -438,7 +820,18 @@
+@@ -438,7 +845,20 @@
      private void UpdateItem()
      {
          var item = Manager.CurrentItem;
@@ -7080,6 +7296,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        _hasPendingStepSeek = false;
 +        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
 +        _seekSettleUntil = default;
++        _lastPositionWholeSeconds = -1;
++        _lastEndsAtMinuteKey = -1;
 +        _isSeeking = false;
 +        IsScrubbing = false;
 +        ChapterHint = null;
@@ -7092,7 +7310,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (item is null)
          {
              return;
-@@ -464,9 +857,45 @@
+@@ -464,9 +884,45 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -7100,8 +7318,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        CurrentItemId = item.Id ?? Guid.Empty;
 +        _ = LoadItemDetailsAsync(item);
 +        ReportActivity();  // show the controls briefly when a new item starts
-     }
- 
++    }
++
 +    private async Task LoadItemDetailsAsync(BaseItemDto item)
 +    {
 +        try
@@ -7120,8 +7338,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        {
 +            // Details are a nicety; playback must not fail because they could not be loaded.
 +        }
-+    }
-+
+     }
+ 
 +    private void LoadChapters(BaseItemDto item)
 +    {
 +        Chapters = item.Chapters is { Count: > 0 } chapters
@@ -7139,7 +7357,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -513,7 +942,20 @@
+@@ -513,7 +969,20 @@
      private void UpdateSegment()
      {
          var segment = Manager.CurrentSegment;
@@ -7161,7 +7379,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          SkipSegmentText = segment?.Type switch
          {
              MediaSegmentDto_Type.Intro => Strings.Strings.Player_SkipIntro,
-@@ -523,8 +965,32 @@
+@@ -523,8 +992,32 @@
              MediaSegmentDto_Type.Commercial => Strings.Strings.Player_SkipCommercial,
              _ => Strings.Strings.Player_SkipSegment
          };
@@ -7194,7 +7412,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdatePlaybackInfo()
      {
          var source = Manager.CurrentMediaSource;
-@@ -601,12 +1067,24 @@
+@@ -601,12 +1094,24 @@
  
      private void CheckOverlayTimeout()
      {
@@ -7220,7 +7438,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              && DateTime.UtcNow - _lastActivity > _overlayTimeout)
          {
              IsOverlayVisible = false;
-@@ -614,6 +1092,9 @@
+@@ -614,6 +1119,9 @@
      }
  
      private void OnNextUpRequested(object? sender, EventArgs e)
@@ -7230,7 +7448,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      {
          var next = Manager.NextItem;
          if (next is null)
-@@ -621,29 +1102,72 @@
+@@ -621,29 +1129,72 @@
              return;
          }
  
@@ -7263,9 +7481,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 -        if (_nextUpRemaining > 0)
 +        _nextUpTimer = null;
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-+        {
+         {
+-            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +            return;
-+        }
+         }
 +
 +        _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +    }
@@ -7289,10 +7508,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +    private void ResumeNextUpCountdown()
 +    {
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-         {
--            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
++        {
 +            return;
-         }
++        }
 +
 +        StartNextUpTimer();
      }
@@ -7307,7 +7525,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              return;
          }
  
-@@ -655,6 +1179,57 @@
+@@ -655,6 +1206,57 @@
          }
      }
  
@@ -7365,7 +7583,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdateNextUpCountdown()
          => NextUpCountdownText = _nextUpRemaining > 0
              ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Player_StartingIn, _nextUpRemaining)
-@@ -668,69 +1243,282 @@
+@@ -668,69 +1270,294 @@
          }
      }
  
@@ -7503,7 +7721,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            ? _preferencesService.Playback.SkipForwardSeconds
 +            : -_preferencesService.Playback.SkipBackSeconds;
 +
-+        // Chain consecutive skips off the pending target and coalesce rapid taps into one smooth libVLC seek.
++        // Chain consecutive skips off the pending target so stale pre-seek ticks from libVLC cannot snap the bar back.
 +        var baseline = _hasPendingStepSeek || (_seekSettleUntil != default && DateTime.UtcNow < _seekSettleUntil)
 +            ? _seekTarget
 +            : PositionSeconds;
@@ -7511,10 +7729,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        var target = Math.Clamp(baseline + step, 0, max);
 +
 +        _seekTarget = target;
-+        _hasPendingStepSeek = true;
 +        _seekSettleUntil = DateTime.UtcNow.AddSeconds(3);
 +        PositionSeconds = target;
-+        _pendingSeekTimer.Change(150, Timeout.Infinite);
++
++        var nowTick = Environment.TickCount64;
++        if (!_hasPendingStepSeek && nowTick - _lastStepSeekSentTick >= 180)
++        {
++            // First tap seeks immediately (0 ms lag); only rapid spam taps coalesce.
++            _lastStepSeekSentTick = nowTick;
++            Manager.Seek(TimeSpan.FromSeconds(target));
++        }
++        else
++        {
++            _hasPendingStepSeek = true;
++            _pendingSeekTimer.Change(120, Timeout.Infinite);
++        }
 +    }
 +
 +    private void CommitPendingStepSeek()
@@ -7525,6 +7754,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        }
 +
 +        _hasPendingStepSeek = false;
++        _lastStepSeekSentTick = Environment.TickCount64;
 +        _seekSettleUntil = DateTime.UtcNow.AddSeconds(3);
 +        Manager.Seek(TimeSpan.FromSeconds(_seekTarget));
 +    }
@@ -7662,7 +7892,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +1535,7 @@
+@@ -747,7 +1574,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -7671,7 +7901,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -763,6 +1551,8 @@
+@@ -763,6 +1590,8 @@
              case PlayerMenu.Speed when option.Value is { } speed && Manager.Player is not null:
                  Manager.Player.Speed = speed / 100f;
                  SpeedOptions = SpeedOptions.Select(o => o with { IsSelected = o.Value == speed }).ToList();
@@ -7680,7 +7910,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
          }
      }
-@@ -770,13 +1560,19 @@
+@@ -770,13 +1599,19 @@
      [RelayCommand]
      private void CycleZoom()
      {
