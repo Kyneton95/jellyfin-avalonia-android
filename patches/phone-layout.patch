@@ -51,8 +51,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
      {
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	2026-12-16 14:27:36.745348566 +1100
-@@ -0,0 +1,221 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/ScrollAxisLockBehavior.cs	2026-12-16 14:35:50.548212862 +1100
+@@ -0,0 +1,567 @@
++using System.Diagnostics;
 +using Avalonia;
 +using Avalonia.Controls;
 +using Avalonia.Controls.Presenters;
@@ -63,18 +64,31 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +namespace Jellyfin.Avalonia.Behaviors;
 +
 +/// <summary>
-+/// Replaces Avalonia's default scroll gesture recognizer on scroll viewers with an axis-locked variant.
++/// Replaces Avalonia's stock <see cref="ScrollGestureRecognizer"/> on scroll viewers with a VSync-locked,
++/// axis-locked touch scroll recognizer.
 +/// </summary>
 +/// <remarks>
-+/// Stock <see cref="ScrollGestureRecognizer"/> starts scrolling as soon as pointer movement along an enabled axis
-+/// exceeds 5 dp, without checking whether the gesture is predominantly along that axis. Inside a vertical page
-+/// containing horizontal carousels (such as Home), a slightly curved vertical thumb swipe drifts 5 dp horizontally
-+/// and gets captured by the inner horizontal carousel, stopping vertical scrolling mid-gesture.
++/// Stock Avalonia 12's <see cref="ScrollGestureRecognizer"/> has three Android scrolling issues:
++/// <list type="number">
++/// <item>
++/// Its inertia callback dispatches back through <c>DispatcherPriority.Input</c> instead of updating scroll
++/// offset directly inside <c>RequestAnimationFrame</c>, causing <c>MediaContext.RenderCore</c> to drop out of
++/// VSync on every frame and starve kinetic flings under Android rendering load (Avalonia #22749).
++/// </item>
++/// <item>
++/// Its <c>VelocityTracker</c> requires at least 3 post-threshold samples and uses a degree-2 polynomial fit,
++/// so quick phone flicks often produce zero velocity and stop dead on finger lift.
++/// </item>
++/// <item>
++/// It starts scrolling as soon as an enabled axis moves 5 dp without checking the dominant axis, allowing inner
++/// horizontal rows to hijack slightly angled vertical thumb swipes.
++/// </item>
++/// </list>
 +/// </remarks>
 +public static class ScrollAxisLockBehavior
 +{
 +    /// <summary>
-+    /// Applies axis-locked touch scrolling to every <see cref="ScrollViewer"/>.
++    /// Applies smooth, VSync-locked, axis-locked touch scrolling to every <see cref="ScrollViewer"/>.
 +    /// </summary>
 +    public static void Register()
 +    {
@@ -91,7 +105,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +        ScrollGestureRecognizer? existing = null;
 +        foreach (var candidate in presenter.GestureRecognizers)
 +        {
-+            if (candidate is AxisLockedScrollGestureRecognizer)
++            if (candidate is SmoothScrollGestureRecognizer)
 +            {
 +                return;
 +            }
@@ -109,36 +123,58 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +        }
 +
 +        presenter.GestureRecognizers.Remove(existing);
-+
-+        var recognizer = new AxisLockedScrollGestureRecognizer(scrollViewer, presenter);
-+        presenter.GestureRecognizers.Add(recognizer);
++        presenter.GestureRecognizers.Add(new SmoothScrollGestureRecognizer(scrollViewer, presenter));
 +    }
 +
-+    private sealed class AxisLockedScrollGestureRecognizer : ScrollGestureRecognizer
++    private sealed class SmoothScrollGestureRecognizer : GestureRecognizer
 +    {
-+        // Wait for 8 dp of motion before deciding horizontal vs vertical so tiny initial finger wobble does not lock the wrong axis.
 +        private const double AxisLockDistance = 8;
-+
-+        // Horizontal carousels require a clearly horizontal swipe (dx > 1.2 * dy) so vertical thumb arcs never get hijacked.
 +        private const double HorizontalLockRatio = 1.2;
-+
-+        // Vertical pages accept generous thumb arcs while rejecting clearly horizontal swipes (e.g. pulling past a row's left edge).
 +        private const double VerticalLockRatio = 0.85;
++        private const double EdgeEpsilon = 0.5;
++
++        // Kinetic fling physics tuned to feel like Android RecyclerView / OverScroller.
++        private const double Friction = 2.2;
++        private const double MinFlingVelocity = 60;
++        private const double MaxFlingVelocity = 9000;
++        private const double StopVelocity = 12;
++        private const long VelocityWindowMs = 100;
++        private const long RecentVelocityWindowMs = 45;
++        private const long MaxReleasePauseMs = 120;
++        private const long MomentumChainWindowMs = 350;
++        private const double MomentumChainFactor = 0.65;
++        private const int SampleCapacity = 16;
 +
 +        private readonly ScrollViewer _scrollViewer;
 +        private readonly ScrollContentPresenter _presenter;
++        private readonly TouchSample[] _samples = new TouchSample[SampleCapacity];
++        private readonly Action<TimeSpan> _onAnimationFrame;
++
++        private int _sampleHead;
++        private int _sampleCount;
++
 +        private IPointer? _trackedPointer;
 +        private Point _startPoint;
++        private Point _lastRootPoint;
 +        private AxisDecision _decision;
++        private bool _scrolling;
++        private int _gestureId;
 +
-+        public AxisLockedScrollGestureRecognizer(ScrollViewer scrollViewer, ScrollContentPresenter presenter)
++        private bool _isInertialScrolling;
++        private int _inertiaGestureId;
++        private Vector _inertiaVelocity;
++        private bool _hasLastFrameTime;
++        private TimeSpan _lastFrameTime;
++        private long _inertiaStartStopwatchTicks;
++
++        private Vector _interruptedInertiaVelocity;
++        private long _interruptedInertiaTickMs;
++
++        public SmoothScrollGestureRecognizer(ScrollViewer scrollViewer, ScrollContentPresenter presenter)
 +        {
 +            _scrollViewer = scrollViewer;
 +            _presenter = presenter;
-+
-+            SyncAll();
-+            _presenter.PropertyChanged += OnPresenterPropertyChanged;
-+            _scrollViewer.PropertyChanged += OnScrollViewerPropertyChanged;
++            _onAnimationFrame = OnAnimationFrame;
 +        }
 +
 +        private enum AxisDecision
@@ -148,129 +184,439 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Beh
 +            Rejected
 +        }
 +
++        private readonly struct TouchSample(long timestampMs, Point position)
++        {
++            public long TimestampMs { get; } = timestampMs;
++
++            public Point Position { get; } = position;
++        }
++
 +        protected override void PointerPressed(PointerPressedEventArgs e)
 +        {
-+            if (e.Pointer.Type is PointerType.Touch or PointerType.Pen
-+                && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
++            if (e.Pointer.Type is not (PointerType.Touch or PointerType.Pen)
++                || !e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
 +            {
-+                _trackedPointer = e.Pointer;
-+                _startPoint = e.GetPosition(null);
-+                _decision = AxisDecision.Undecided;
++                return;
 +            }
 +
-+            base.PointerPressed(e);
++            if (_trackedPointer is not null && !ReferenceEquals(_trackedPointer, e.Pointer))
++            {
++                return;
++            }
++
++            // Remember active fling velocity so consecutive same-direction flicks build momentum naturally.
++            if (_isInertialScrolling)
++            {
++                _interruptedInertiaVelocity = _inertiaVelocity;
++                _interruptedInertiaTickMs = Environment.TickCount64;
++                StopInertia(raiseEndEvent: true);
++            }
++            else
++            {
++                _interruptedInertiaVelocity = default;
++            }
++
++            var rootPos = e.GetPosition(null);
++            _trackedPointer = e.Pointer;
++            _startPoint = rootPos;
++            _lastRootPoint = rootPos;
++            _decision = AxisDecision.Undecided;
++            _scrolling = false;
++            _gestureId = ScrollGestureEventArgs.GetNextFreeId();
++
++            _sampleHead = 0;
++            _sampleCount = 0;
++            RecordSample((long)e.Timestamp, rootPos);
 +        }
 +
 +        protected override void PointerMoved(PointerEventArgs e)
 +        {
 +            if (!ReferenceEquals(e.Pointer, _trackedPointer))
 +            {
-+                base.PointerMoved(e);
 +                return;
 +            }
 +
-+            // Two-dimensional scroll viewers do not need axis locking.
-+            var horizontalOnly = CanHorizontallyScroll && !CanVerticallyScroll;
-+            var verticalOnly = CanVerticallyScroll && !CanHorizontallyScroll;
-+            if (!horizontalOnly && !verticalOnly)
-+            {
-+                base.PointerMoved(e);
-+                return;
-+            }
++            var current = e.GetPosition(null);
 +
-+            if (_decision == AxisDecision.Rejected)
++            // Always record touch samples (even before threshold) so short, fast flicks never lose velocity.
++            RecordSample((long)e.Timestamp, current);
++
++            var canH = _presenter.CanHorizontallyScroll;
++            var canV = _presenter.CanVerticallyScroll;
++            if (!canH && !canV)
 +            {
 +                return;
 +            }
 +
-+            if (_decision == AxisDecision.Undecided)
++            if (!_scrolling)
 +            {
-+                var current = e.GetPosition(null);
-+                var dx = Math.Abs(current.X - _startPoint.X);
-+                var dy = Math.Abs(current.Y - _startPoint.Y);
-+                if (Math.Max(dx, dy) < AxisLockDistance)
++                if (_decision == AxisDecision.Rejected)
 +                {
 +                    return;
 +                }
 +
-+                var accept = horizontalOnly
-+                    ? dx > dy * HorizontalLockRatio
-+                    : dy >= dx * VerticalLockRatio;
++                var totalDx = _startPoint.X - current.X;
++                var totalDy = _startPoint.Y - current.Y;
++                var absDx = Math.Abs(totalDx);
++                var absDy = Math.Abs(totalDy);
 +
-+                if (!accept)
++                if (_decision == AxisDecision.Undecided)
 +                {
-+                    _decision = AxisDecision.Rejected;
++                    if (Math.Max(absDx, absDy) < AxisLockDistance)
++                    {
++                        return;
++                    }
++
++                    if (canH && !canV)
++                    {
++                        if (absDx <= absDy * HorizontalLockRatio)
++                        {
++                            _decision = AxisDecision.Rejected;
++                            return;
++                        }
++                    }
++                    else if (canV && !canH)
++                    {
++                        if (absDy < absDx * VerticalLockRatio)
++                        {
++                            _decision = AxisDecision.Rejected;
++                            return;
++                        }
++                    }
++
++                    _decision = AxisDecision.Accepted;
++                }
++
++                // Do not capture if we are already at the boundary in the drag direction.
++                var canMoveH = canH && CanScrollHorizontally(totalDx);
++                var canMoveV = canV && CanScrollVertically(totalDy);
++                if (!canMoveH && !canMoveV)
++                {
 +                    return;
 +                }
 +
-+                _decision = AxisDecision.Accepted;
++                _scrolling = true;
++                _lastRootPoint = new Point(
++                    canH ? _startPoint.X - (Math.Sign(totalDx) * Math.Min(absDx, AxisLockDistance)) : current.X,
++                    canV ? _startPoint.Y - (Math.Sign(totalDy) * Math.Min(absDy, AxisLockDistance)) : current.Y);
 +            }
 +
-+            base.PointerMoved(e);
++            var rawDelta = _lastRootPoint - current;
++            var delta = new Vector(canH ? rawDelta.X : 0, canV ? rawDelta.Y : 0);
++            _lastRootPoint = current;
++
++            if (delta == default)
++            {
++                return;
++            }
++
++            var args = new ScrollGestureEventArgs(_gestureId, delta);
++            Target?.RaiseEvent(args);
++            e.Handled = args.Handled;
++
++            if (args.Handled)
++            {
++                Capture(e.Pointer);
++            }
 +        }
 +
 +        protected override void PointerReleased(PointerReleasedEventArgs e)
 +        {
-+            if (ReferenceEquals(e.Pointer, _trackedPointer))
++            if (!ReferenceEquals(e.Pointer, _trackedPointer))
 +            {
-+                _trackedPointer = null;
-+                _decision = AxisDecision.Undecided;
++                return;
 +            }
 +
-+            base.PointerReleased(e);
++            var wasScrolling = _scrolling;
++            var releasePos = e.GetPosition(null);
++            RecordSample((long)e.Timestamp, releasePos);
++
++            _trackedPointer = null;
++            _scrolling = false;
++            _decision = AxisDecision.Undecided;
++
++            if (!wasScrolling)
++            {
++                return;
++            }
++
++            e.Handled = true;
++
++            if (!_scrollViewer.IsScrollInertiaEnabled)
++            {
++                RaiseEnded(_gestureId);
++                return;
++            }
++
++            var velocity = ComputeFlingVelocity((long)e.Timestamp);
++            if (!_presenter.CanHorizontallyScroll)
++            {
++                velocity = velocity.WithX(0);
++            }
++
++            if (!_presenter.CanVerticallyScroll)
++            {
++                velocity = velocity.WithY(0);
++            }
++
++            // Chain momentum if the user flicked again in the same direction shortly after interrupting a fling.
++            if (Environment.TickCount64 - _interruptedInertiaTickMs <= MomentumChainWindowMs)
++            {
++                var vx = velocity.X;
++                var vy = velocity.Y;
++                if (vx != 0 && Math.Sign(vx) == Math.Sign(_interruptedInertiaVelocity.X))
++                {
++                    vx += _interruptedInertiaVelocity.X * MomentumChainFactor;
++                }
++
++                if (vy != 0 && Math.Sign(vy) == Math.Sign(_interruptedInertiaVelocity.Y))
++                {
++                    vy += _interruptedInertiaVelocity.Y * MomentumChainFactor;
++                }
++
++                velocity = new Vector(vx, vy);
++            }
++
++            velocity = new Vector(
++                Math.Clamp(velocity.X, -MaxFlingVelocity, MaxFlingVelocity),
++                Math.Clamp(velocity.Y, -MaxFlingVelocity, MaxFlingVelocity));
++
++            var speed = double.Hypot(velocity.X, velocity.Y);
++            if (speed < MinFlingVelocity || TopLevel.GetTopLevel(_presenter) is not { } topLevel)
++            {
++                RaiseEnded(_gestureId);
++                return;
++            }
++
++            _isInertialScrolling = true;
++            _inertiaGestureId = _gestureId;
++            _inertiaVelocity = velocity;
++            _hasLastFrameTime = false;
++            _inertiaStartStopwatchTicks = Stopwatch.GetTimestamp();
++            topLevel.RequestAnimationFrame(_onAnimationFrame);
 +        }
 +
 +        protected override void PointerCaptureLost(IPointer pointer)
 +        {
-+            if (ReferenceEquals(pointer, _trackedPointer))
++            if (!ReferenceEquals(pointer, _trackedPointer))
 +            {
-+                _trackedPointer = null;
-+                _decision = AxisDecision.Undecided;
++                return;
 +            }
 +
-+            base.PointerCaptureLost(pointer);
-+        }
++            var wasScrolling = _scrolling;
++            _trackedPointer = null;
++            _scrolling = false;
++            _decision = AxisDecision.Undecided;
 +
-+        private void SyncAll()
-+        {
-+            CanHorizontallyScroll = _presenter.CanHorizontallyScroll;
-+            CanVerticallyScroll = _presenter.CanVerticallyScroll;
-+            IsScrollInertiaEnabled = _scrollViewer.IsScrollInertiaEnabled;
-+            SetValue(OffsetProperty, _presenter.Offset);
-+            SetValue(ExtentProperty, _presenter.Extent);
-+            SetValue(ViewportProperty, _presenter.Viewport);
-+        }
-+
-+        private void OnPresenterPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-+        {
-+            if (e.Property == ScrollContentPresenter.OffsetProperty)
++            if (wasScrolling)
 +            {
-+                SetValue(OffsetProperty, _presenter.Offset);
-+            }
-+            else if (e.Property == ScrollContentPresenter.ExtentProperty)
-+            {
-+                SetValue(ExtentProperty, _presenter.Extent);
-+            }
-+            else if (e.Property == ScrollContentPresenter.ViewportProperty)
-+            {
-+                SetValue(ViewportProperty, _presenter.Viewport);
-+            }
-+            else if (e.Property == ScrollContentPresenter.CanHorizontallyScrollProperty)
-+            {
-+                CanHorizontallyScroll = _presenter.CanHorizontallyScroll;
-+            }
-+            else if (e.Property == ScrollContentPresenter.CanVerticallyScrollProperty)
-+            {
-+                CanVerticallyScroll = _presenter.CanVerticallyScroll;
++                RaiseEnded(_gestureId);
 +            }
 +        }
 +
-+        private void OnScrollViewerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
++        private void OnAnimationFrame(TimeSpan frameTime)
 +        {
-+            if (e.Property == ScrollViewer.IsScrollInertiaEnabledProperty)
++            if (!_isInertialScrolling)
 +            {
-+                IsScrollInertiaEnabled = _scrollViewer.IsScrollInertiaEnabled;
++                return;
 +            }
++
++            if (TopLevel.GetTopLevel(_presenter) is not { } topLevel)
++            {
++                StopInertia(raiseEndEvent: false);
++                return;
++            }
++
++            double dt;
++            if (!_hasLastFrameTime)
++            {
++                _hasLastFrameTime = true;
++                _lastFrameTime = frameTime;
++                dt = (Stopwatch.GetTimestamp() - _inertiaStartStopwatchTicks) / (double)Stopwatch.Frequency;
++                dt = Math.Clamp(dt, 1.0 / 240.0, 0.032);
++            }
++            else
++            {
++                dt = (frameTime - _lastFrameTime).TotalSeconds;
++                _lastFrameTime = frameTime;
++                if (dt <= 0)
++                {
++                    topLevel.RequestAnimationFrame(_onAnimationFrame);
++                    return;
++                }
++
++                dt = Math.Min(dt, 0.05);
++            }
++
++            // Analytical integral of v(t) = v0 * e^(-Friction * t) over [0, dt] for frame-rate-independent glide.
++            var decay = Math.Exp(-Friction * dt);
++            var distanceFactor = (1.0 - decay) / Friction;
++            var delta = _inertiaVelocity * distanceFactor;
++            _inertiaVelocity *= decay;
++
++            var args = new ScrollGestureEventArgs(_inertiaGestureId, delta);
++            Target?.RaiseEvent(args);
++
++            var remainingSpeed = double.Hypot(_inertiaVelocity.X, _inertiaVelocity.Y);
++            if (!args.Handled || args.ShouldEndScrollGesture || remainingSpeed < StopVelocity)
++            {
++                StopInertia(raiseEndEvent: true);
++                return;
++            }
++
++            // Re-enqueue synchronously inside the render clock pulse so MediaContext stays VSync-locked.
++            topLevel.RequestAnimationFrame(_onAnimationFrame);
++        }
++
++        private void StopInertia(bool raiseEndEvent)
++        {
++            if (!_isInertialScrolling)
++            {
++                return;
++            }
++
++            var id = _inertiaGestureId;
++            _isInertialScrolling = false;
++            _inertiaVelocity = default;
++            if (raiseEndEvent)
++            {
++                RaiseEnded(id);
++            }
++        }
++
++        private void RaiseEnded(int gestureId)
++            => Target?.RaiseEvent(new ScrollGestureEndedEventArgs(gestureId));
++
++        private bool CanScrollHorizontally(double deltaX)
++        {
++            if (_presenter.Extent.Width <= _presenter.Viewport.Width + EdgeEpsilon)
++            {
++                return false;
++            }
++
++            if (deltaX < 0 && _presenter.Offset.X <= EdgeEpsilon)
++            {
++                return false;
++            }
++
++            if (deltaX > 0 && _presenter.Offset.X + _presenter.Viewport.Width >= _presenter.Extent.Width - EdgeEpsilon)
++            {
++                return false;
++            }
++
++            return true;
++        }
++
++        private bool CanScrollVertically(double deltaY)
++        {
++            if (_presenter.Extent.Height <= _presenter.Viewport.Height + EdgeEpsilon)
++            {
++                return false;
++            }
++
++            if (deltaY < 0 && _presenter.Offset.Y <= EdgeEpsilon)
++            {
++                return false;
++            }
++
++            if (deltaY > 0 && _presenter.Offset.Y + _presenter.Viewport.Height >= _presenter.Extent.Height - EdgeEpsilon)
++            {
++                return false;
++            }
++
++            return true;
++        }
++
++        private void RecordSample(long timestampMs, Point position)
++        {
++            if (_sampleCount > 0)
++            {
++                var lastIndex = (_sampleHead - 1 + SampleCapacity) % SampleCapacity;
++                var last = _samples[lastIndex];
++                if (last.TimestampMs == timestampMs && last.Position == position)
++                {
++                    return;
++                }
++            }
++
++            _samples[_sampleHead] = new TouchSample(timestampMs, position);
++            _sampleHead = (_sampleHead + 1) % SampleCapacity;
++            if (_sampleCount < SampleCapacity)
++            {
++                _sampleCount++;
++            }
++        }
++
++        private TouchSample GetSampleFromNewest(int offsetFromNewest)
++        {
++            var index = (_sampleHead - 1 - offsetFromNewest + SampleCapacity * 2) % SampleCapacity;
++            return _samples[index];
++        }
++
++        private Vector ComputeFlingVelocity(long releaseTimestampMs)
++        {
++            if (_sampleCount < 2)
++            {
++                return default;
++            }
++
++            // Skip a trailing stationary release point (finger lift dwell) if an actual move happened right before it.
++            var newestOffset = 0;
++            var newest = GetSampleFromNewest(0);
++            if (_sampleCount >= 3)
++            {
++                var prev = GetSampleFromNewest(1);
++                var liftDt = newest.TimestampMs - prev.TimestampMs;
++                var liftDist = double.Hypot(newest.Position.X - prev.Position.X, newest.Position.Y - prev.Position.Y);
++                if (liftDist < 0.5 && liftDt <= 25)
++                {
++                    newestOffset = 1;
++                    newest = prev;
++                }
++            }
++
++            if (releaseTimestampMs > newest.TimestampMs && releaseTimestampMs - newest.TimestampMs > MaxReleasePauseMs)
++            {
++                return default;
++            }
++
++            var wholeVelocity = ComputeWindowVelocity(newestOffset, VelocityWindowMs);
++            var recentVelocity = ComputeWindowVelocity(newestOffset, RecentVelocityWindowMs);
++
++            if (wholeVelocity is { } whole && recentVelocity is { } recent)
++            {
++                return (recent * 0.65) + (whole * 0.35);
++            }
++
++            return recentVelocity ?? wholeVelocity ?? default;
++        }
++
++        private Vector? ComputeWindowVelocity(int newestOffset, long windowMs)
++        {
++            var newest = GetSampleFromNewest(newestOffset);
++            var oldest = newest;
++            for (var i = newestOffset + 1; i < _sampleCount; i++)
++            {
++                var candidate = GetSampleFromNewest(i);
++                var age = newest.TimestampMs - candidate.TimestampMs;
++                if (age > windowMs)
++                {
++                    break;
++                }
++
++                oldest = candidate;
++            }
++
++            var dtMs = newest.TimestampMs - oldest.TimestampMs;
++            if (dtMs < 6)
++            {
++                return null;
++            }
++
++            var dtSeconds = dtMs / 1000.0;
++            return new Vector(
++                (oldest.Position.X - newest.Position.X) / dtSeconds,
++                (oldest.Position.Y - newest.Position.Y) / dtSeconds);
 +        }
 +    }
 +}
