@@ -41,343 +41,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Behaviors/CardBehav
  
      private static void Focus(object? sender)
      {
-diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGlow.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropGlow.cs
---- ./src/Jellyfin.Avalonia/Controls/BackdropGlow.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropGlow.cs	2026-12-16 13:25:02.500289155 +1100
-@@ -0,0 +1,333 @@
-+using System.Buffers;
-+using System.Runtime.InteropServices;
-+using Avalonia;
-+using Avalonia.Controls;
-+using Avalonia.Media;
-+using Avalonia.Media.Imaging;
-+using Avalonia.Platform;
-+using Avalonia.Threading;
-+
-+namespace Jellyfin.Avalonia.Controls;
-+
-+/// <summary>
-+/// The night sky shown behind the interface: an aurora borealis over a purple horizon.
-+/// </summary>
-+/// <remarks>
-+/// The sky is painted off the UI thread at a modest resolution (soft aurora bands upscale cleanly on the GPU)
-+/// with the lower veil baked directly into the bitmap, avoiding both UI-thread stalls on rotation and per-frame
-+/// full-screen gradient overdraw.
-+/// </remarks>
-+public class BackdropGlow : Control
-+{
-+    private const int GrainSeed = 20261207;
-+    private const int MaxPaintDimension = 480;
-+    private const double StarDensity = 4.5e-5;
-+
-+    private static readonly Color _skyTop = Color.Parse("#05081A");
-+    private static readonly Color _skyHorizon = Color.Parse("#121C30");
-+    private static readonly Color _veilColor = Color.Parse("#0A0E22");
-+    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
-+
-+    private static readonly Band[] _bands =
-+    [
-+        new(Color.Parse("#22C55E"), CenterX: 0.46, CenterY: 0.0, RadiusX: 0.5, RadiusY: 0.06, Angle: 3, Strength: 0.55),
-+        new(Color.Parse("#14B8A6"), CenterX: 0.2, CenterY: 0.28, RadiusX: 0.26, RadiusY: 0.18, Angle: 18, Strength: 0.4),
-+        new(Color.Parse("#7C3AED"), CenterX: 0.72, CenterY: 0.34, RadiusX: 0.24, RadiusY: 0.3, Angle: -14, Strength: 0.75),
-+        new(Color.Parse("#A78BFA"), CenterX: 0.62, CenterY: 0.22, RadiusX: 0.18, RadiusY: 0.16, Angle: -14, Strength: 0.4),
-+        new(Color.Parse("#A21CAF"), CenterX: 0.95, CenterY: 0.08, RadiusX: 0.2, RadiusY: 0.1, Angle: -10, Strength: 0.22),
-+        new(Color.Parse("#4338CA"), CenterX: 0.38, CenterY: 0.3, RadiusX: 0.36, RadiusY: 0.22, Angle: 6, Strength: 0.4),
-+        new(Color.Parse("#312E81"), CenterX: 0.4, CenterY: 0.68, RadiusX: 0.5, RadiusY: 0.22, Angle: 0, Strength: 0.3),
-+    ];
-+
-+    private WriteableBitmap? _sky;
-+    private PixelSize _paintSize;
-+    private bool _painting;
-+    private bool _attached;
-+
-+    /// <summary>
-+    /// Initializes a new instance of the <see cref="BackdropGlow"/> class.
-+    /// </summary>
-+    public BackdropGlow()
-+    {
-+        IsHitTestVisible = false;
-+        ClipToBounds = true;
-+
-+        // Paint a tiny placeholder so startup costs <1 ms; the aspect-matched bitmap renders off the UI thread.
-+        _paintSize = new PixelSize(160, 90);
-+        _sky = Paint(_paintSize);
-+    }
-+
-+    /// <inheritdoc />
-+    public override void Render(DrawingContext context)
-+    {
-+        ArgumentNullException.ThrowIfNull(context);
-+
-+        var width = Bounds.Width;
-+        var height = Bounds.Height;
-+        if (width <= 0 || height <= 0)
-+        {
-+            return;
-+        }
-+
-+        var size = GetTargetSize(width, height);
-+        if (size != _paintSize)
-+        {
-+            RequestPaint(size);
-+        }
-+
-+        if (_sky is { } sky)
-+        {
-+            using (context.PushRenderOptions(_renderOptions))
-+            {
-+                context.DrawImage(sky, new Rect(sky.Size), new Rect(0, 0, width, height));
-+            }
-+        }
-+    }
-+
-+    /// <inheritdoc />
-+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-+    {
-+        base.OnAttachedToVisualTree(e);
-+        _attached = true;
-+        if (_sky is null)
-+        {
-+            _paintSize = new PixelSize(160, 90);
-+            _sky = Paint(_paintSize);
-+        }
-+    }
-+
-+    /// <inheritdoc />
-+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-+    {
-+        _attached = false;
-+        _sky?.Dispose();
-+        _sky = null;
-+        base.OnDetachedFromVisualTree(e);
-+    }
-+
-+    private static PixelSize GetTargetSize(double width, double height)
-+    {
-+        var scale = Math.Min(1.0, MaxPaintDimension / Math.Max(width, height));
-+        return new PixelSize(
-+            Math.Max(16, (int)Math.Round(width * scale)),
-+            Math.Max(16, (int)Math.Round(height * scale)));
-+    }
-+
-+    private static byte Mix(byte from, byte to, double t) => (byte)(from + ((to - from) * t));
-+
-+    private static byte Add(byte value, byte color, double light)
-+        => (byte)Math.Min(255, value + (color * light));
-+
-+    private static double GetVeilAlpha(double yFraction)
-+    {
-+        // Matches the original 3-stop veil: 0 at 0.16, 0.80 at 0.304 (40% of 0.16..0.52), 0.95 at 0.52+.
-+        if (yFraction <= 0.16)
-+        {
-+            return 0;
-+        }
-+
-+        if (yFraction >= 0.52)
-+        {
-+            return 242.0 / 255.0;
-+        }
-+
-+        var t = (yFraction - 0.16) / (0.52 - 0.16);
-+        if (t <= 0.4)
-+        {
-+            return (t / 0.4) * (204.0 / 255.0);
-+        }
-+
-+        return (204.0 / 255.0) + (((t - 0.4) / 0.6) * (38.0 / 255.0));
-+    }
-+
-+    private void RequestPaint(PixelSize size)
-+    {
-+        _paintSize = size;
-+        if (_painting)
-+        {
-+            return;
-+        }
-+
-+        _painting = true;
-+        _ = Task.Run(() => PaintOffThreadAsync(size));
-+    }
-+
-+    private void PaintOffThreadAsync(PixelSize requested)
-+    {
-+        var bitmap = Paint(requested);
-+        Dispatcher.UIThread.Post(
-+            () =>
-+            {
-+                _painting = false;
-+                if (!_attached)
-+                {
-+                    bitmap.Dispose();
-+                    return;
-+                }
-+
-+                var previous = _sky;
-+                _sky = bitmap;
-+                previous?.Dispose();
-+                InvalidateVisual();
-+
-+                if (Bounds.Width > 0 && Bounds.Height > 0)
-+                {
-+                    var latest = GetTargetSize(Bounds.Width, Bounds.Height);
-+                    if (latest != requested)
-+                    {
-+                        RequestPaint(latest);
-+                    }
-+                }
-+            },
-+            DispatcherPriority.Background);
-+    }
-+
-+    private static WriteableBitmap Paint(PixelSize size)
-+    {
-+        var width = size.Width;
-+        var height = size.Height;
-+        var random = new Random(GrainSeed);
-+        var bitmap = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-+        using var frame = bitmap.Lock();
-+        var stride = frame.RowBytes;
-+        var pixels = ArrayPool<byte>.Shared.Rent(stride * height);
-+        try
-+        {
-+            Array.Clear(pixels, 0, stride * height);
-+
-+            for (var y = 0; y < height; y++)
-+            {
-+                var t = (double)y / height;
-+                var r = Mix(_skyTop.R, _skyHorizon.R, t);
-+                var g = Mix(_skyTop.G, _skyHorizon.G, t);
-+                var b = Mix(_skyTop.B, _skyHorizon.B, t);
-+                var row = y * stride;
-+                for (var x = 0; x < width; x++)
-+                {
-+                    var i = row + (x * 4);
-+                    pixels[i] = b;
-+                    pixels[i + 1] = g;
-+                    pixels[i + 2] = r;
-+                    pixels[i + 3] = 0xFF;
-+                }
-+            }
-+
-+            foreach (var band in _bands)
-+            {
-+                AddBand(pixels, stride, width, height, band);
-+            }
-+
-+            AddStars(pixels, stride, width, height, random);
-+            AddGrain(pixels, stride, width, height, random);
-+            ApplyVeil(pixels, stride, width, height);
-+
-+            for (var y = 0; y < height; y++)
-+            {
-+                Marshal.Copy(pixels, y * stride, frame.Address + (y * frame.RowBytes), width * 4);
-+            }
-+        }
-+        finally
-+        {
-+            ArrayPool<byte>.Shared.Return(pixels);
-+        }
-+
-+        return bitmap;
-+    }
-+
-+    private static void ApplyVeil(byte[] pixels, int stride, int width, int height)
-+    {
-+        for (var y = 0; y < height; y++)
-+        {
-+            var alpha = GetVeilAlpha((double)y / height);
-+            if (alpha <= 0)
-+            {
-+                continue;
-+            }
-+
-+            var inv = 1.0 - alpha;
-+            var veilB = _veilColor.B * alpha;
-+            var veilG = _veilColor.G * alpha;
-+            var veilR = _veilColor.R * alpha;
-+            var row = y * stride;
-+            for (var x = 0; x < width; x++)
-+            {
-+                var i = row + (x * 4);
-+                pixels[i] = (byte)((pixels[i] * inv) + veilB);
-+                pixels[i + 1] = (byte)((pixels[i + 1] * inv) + veilG);
-+                pixels[i + 2] = (byte)((pixels[i + 2] * inv) + veilR);
-+            }
-+        }
-+    }
-+
-+    private static void AddBand(byte[] pixels, int stride, int width, int height, Band band)
-+    {
-+        var radians = band.Angle * Math.PI / 180;
-+        var cos = Math.Cos(radians);
-+        var sin = Math.Sin(radians);
-+        var rx = band.RadiusX * width;
-+        var ry = band.RadiusY * height;
-+        var cx = band.CenterX * width;
-+        var cy = band.CenterY * height;
-+
-+        var reach = Math.Max(rx, ry) * 1.6;
-+        var x0 = Math.Max(0, (int)(cx - reach));
-+        var x1 = Math.Min(width - 1, (int)(cx + reach));
-+        var y0 = Math.Max(0, (int)(cy - reach));
-+        var y1 = Math.Min(height - 1, (int)(cy + reach));
-+
-+        for (var y = y0; y <= y1; y++)
-+        {
-+            for (var x = x0; x <= x1; x++)
-+            {
-+                var dx = x - cx;
-+                var dy = y - cy;
-+                var u = ((dx * cos) + (dy * sin)) / rx;
-+                var v = ((-dx * sin) + (dy * cos)) / ry;
-+                var d = (u * u) + (v * v);
-+                if (d >= 1.6)
-+                {
-+                    continue;
-+                }
-+
-+                var falloff = 1 - (d / 1.6);
-+                var light = falloff * falloff * falloff * band.Strength;
-+                var i = (y * stride) + (x * 4);
-+                pixels[i] = Add(pixels[i], band.Color.B, light);
-+                pixels[i + 1] = Add(pixels[i + 1], band.Color.G, light);
-+                pixels[i + 2] = Add(pixels[i + 2], band.Color.R, light);
-+            }
-+        }
-+    }
-+
-+    private static void AddStars(byte[] pixels, int stride, int width, int height, Random random)
-+    {
-+        var count = Math.Max(12, (int)(width * height * StarDensity));
-+        for (var s = 0; s < count; s++)
-+        {
-+            var x = (int)(random.NextDouble() * width);
-+            var y = (int)(random.NextDouble() * height * 0.45);
-+            var brightness = 0.25 + (random.NextDouble() * 0.65);
-+            var i = (y * stride) + (x * 4);
-+            pixels[i] = Add(pixels[i], 0xFF, brightness);
-+            pixels[i + 1] = Add(pixels[i + 1], 0xF2, brightness);
-+            pixels[i + 2] = Add(pixels[i + 2], 0xF6, brightness);
-+        }
-+    }
-+
-+    private static void AddGrain(byte[] pixels, int stride, int width, int height, Random random)
-+    {
-+        var count = (int)(width * height / 120.0);
-+        for (var n = 0; n < count; n++)
-+        {
-+            var x = random.Next(width);
-+            var y = random.Next(height);
-+            var light = random.NextDouble() * 0.05;
-+            var i = (y * stride) + (x * 4);
-+            pixels[i] = Add(pixels[i], 0xFF, light);
-+            pixels[i + 1] = Add(pixels[i + 1], 0xFF, light);
-+            pixels[i + 2] = Add(pixels[i + 2], 0xFF, light);
-+        }
-+    }
-+
-+    private sealed record Band(Color Color, double CenterX, double CenterY, double RadiusX, double RadiusY, double Angle, double Strength);
-+}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
 --- ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-16 14:09:12.752599560 +1100
@@ -1322,24 +985,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/St
  
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml
 --- ./src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-16 12:29:57.704530941 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Styles/Theme.axaml	2026-12-16 14:15:27.286693648 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  
      <ResourceDictionary.MergedDictionaries>
-@@ -12,8 +12,9 @@
+@@ -12,6 +12,7 @@
      -->
  
      <!--  Colors  -->
-+    <!--  The night sky of the shell, from BackdropGlow (Controls/BackdropGlow.cs): tinted purple, not black  -->
++    <!--  Plain dark shell background behind dynamic backdrops  -->
      <SolidColorBrush x:Key="BackgroundBrush"
--                     Color="{StaticResource ColorBlueGray950}" />
-+                     Color="#1E1640" />
+                      Color="{StaticResource ColorBlueGray950}" />
      <SolidColorBrush x:Key="AccentBrush"
-                      Color="{StaticResource ColorCyan500}" />
-     <SolidColorBrush x:Key="SurfaceBrush"
 @@ -82,8 +83,9 @@
      <SolidColorBrush x:Key="ToastBrush"
                       Opacity="0.94"
@@ -1898,14 +1558,14 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/LibraryView.a
                             ItemsSource="{Binding Items}">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml
 --- ./src/Jellyfin.Avalonia/Views/MainView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 13:26:59.878567801 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/MainView.axaml	2026-12-16 14:15:27.266693798 +1100
 @@ -1,4 +1,4 @@
 -﻿<UserControl x:Class="Jellyfin.Avalonia.Views.MainView"
 +<UserControl x:Class="Jellyfin.Avalonia.Views.MainView"
               xmlns="https://github.com/avaloniaui"
               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
               xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
-@@ -9,24 +9,51 @@
+@@ -9,24 +9,50 @@
               xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
               xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
               x:DataType="vm:MainViewModel"
@@ -1936,11 +1596,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      <LayoutTransformControl Name="ScaleHost">
          <Grid>
 -            <!--  Backdrop with a readability scrim  -->
-+            <!--  The night sky: hidden during playback or while a backdrop image already covers the screen  -->
-+            <Panel IsHitTestVisible="False"
-+                   IsVisible="{Binding ShowShellBackground}">
-+                <controls:BackdropGlow IsVisible="{Binding !#Backdrop.IsCovered}" />
-+            </Panel>
++            <!--  Plain dark shell background when no backdrop image is showing (hidden during playback)  -->
++            <Rectangle Fill="{DynamicResource BackgroundBrush}"
++                       IsHitTestVisible="False"
++                       IsVisible="{Binding ShowShellBackground}" />
 +
 +            <!--  Backdrop with a readability scrim, over the sky while it has an image to show  -->
              <Panel IsHitTestVisible="False"
@@ -1964,7 +1623,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                        DockPanel.Dock="Top"
                        IsVisible="{Binding ShowToolbar}">
                      <StackPanel Grid.Column="0"
-@@ -45,9 +72,7 @@
+@@ -45,9 +71,7 @@
                                  Classes="icon flat"
                                  Command="{Binding SwitchUserCommand}"
                                  ToolTip.Tip="{x:Static strings:Strings.SwitchUser}">
@@ -1975,7 +1634,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                                  <Panel>
                                      <TextBlock HorizontalAlignment="Center"
                                                 VerticalAlignment="Center"
-@@ -63,14 +88,17 @@
+@@ -63,14 +87,17 @@
  
                      <StackPanel Grid.Column="1"
                                  VerticalAlignment="Center"
@@ -1995,7 +1654,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
                      </StackPanel>
  
                      <StackPanel Grid.Column="2"
-@@ -86,8 +114,9 @@
+@@ -86,8 +113,9 @@
                                                Height="24"
                                                Symbol="Settings" />
                          </Button>

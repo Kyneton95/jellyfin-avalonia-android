@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.32 |
+| Version name | 0.1.33 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Removed custom aurora background (0.1.33): deleted `BackdropGlow` completely in favour of a clean flat dark shell background (`ColorBlueGray950`) behind the lag-free scroll-settled dynamic backdrops.
 - Lag-free dynamic scroll backdrops (0.1.32): restored dynamic show/movie backdrops while browsing Home, Library, and Search on phones without hurting scroll framerate—scrolling never triggers downloads, tree walks, or cross-fades mid-gesture, and once scrolling settles (350 ms) the backdrop smoothly fades to the prominent visible card in the scrolled row/page (without rebuilding hidden header chips or downloading hidden logos); tuned `BackdropImage` to decode/blur at 384 px (~2.8× faster) with an 8-item RAM cache and snappier 250 ms cross-fade.
 - Trickplay scrub previews & clean mobile Home background (0.1.31): added Native AOT-safe Trickplay scrub previews (reads `BaseItemDto.Trickplay` via Kiota's `UntypedObject` with zero reflection, fetches sprite tiles lazily via the Jellyfin SDK only while scrubbing with an 8-tile bounded LRU cache, crops directly on the GPU with zero intermediate bitmap allocations, slides above the seek thumb via `TranslateTransform`, and hides the centre transport buttons while scrubbing); stopped mobile browse pages (Home, Library, Search) from locking onto the first item's random show backdrop after 0.5 s so the aurora sky stays clean while browsing, while Item Details still shows each item's own backdrop.
 - Front-page & player performance overhaul (0.1.30): moved `BackdropGlow` aurora rendering off the UI thread at capped 480 px resolution with the veil baked in and hid it during playback or when a backdrop covers it; stopped touch-scrolling across Home/Library cards from firing `FocusCardCommand` (which was downloading hidden logos and triggering full-screen backdrop cross-fades mid-scroll); switched `BlurHashImage` to 16×16 + fast bilinear scaling and hid it automatically once each poster loads; vertically virtualised Home and Discover rows with `ItemsRepeater`; disabled mobile `PageView` focus-polling timers and card hover/focus transitions; made the first skip/double-tap seek immediately (0 ms) while coalescing rapid spam taps; switched the player overlay to `IsVisible` with lightweight top/bottom scrim strips (no full-screen `SaveLayer` fade or hidden tick layouts); scoped `.overlay-open` to just the two floating prompts; throttled `EndsAtText` to minute boundaries; and quantised brightness swipes to 1% steps using `ScaleTransform`.
