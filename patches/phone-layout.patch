@@ -1,6 +1,6 @@
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-16 18:03:19.305959849 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-16 18:15:50.913935608 +1100
 @@ -35,6 +35,11 @@
      /// </summary>
      public static IServiceProvider Services => _services ?? throw new InvalidOperationException("The application is not initialized");
@@ -21,35 +21,17 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App
  
          switch (ApplicationLifetime)
          {
-@@ -78,15 +84,23 @@
-         "cache",
-         "users");
- 
-+    private static string PosterImageCacheDirectory => Path.Join(
-+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
-+        AppConstants.Identifier,
-+        "cache",
-+        "images");
-+
-     private static void ConfigureImageLoader()
-     {
-         var httpClient = Services.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientNames.Default);
+@@ -84,8 +90,8 @@
          ImageLoader.AsyncImageLoader = ImageLoaderPipelineBuilder
--            .RamCached(new MemoryImageCacheOptions
--            {
+             .RamCached(new MemoryImageCacheOptions
+             {
 -                MaxItems = 300,
 -                SlidingExpiration = TimeSpan.FromMinutes(5),
--            })
-+            .DiskCached(
-+                PosterImageCacheDirectory,
-+                new MemoryImageCacheOptions
-+                {
-+                    MaxItems = 400,
-+                    SlidingExpiration = TimeSpan.FromMinutes(15),
-+                })
++                MaxItems = 400,
++                SlidingExpiration = TimeSpan.FromMinutes(15),
+             })
              .UseTransport(new UserImageCacheTransport(new HttpImageTransport(httpClient), UserImageCacheDirectory))
              .UseDecoder(new PooledBitmapDecoder(Services.GetRequiredService<IImageDecoder>()))
-             .Build();
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-12-16 13:25:22.818164342 +1100
@@ -851,8 +833,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
  
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	2026-12-16 17:33:49.942326667 +1100
-@@ -0,0 +1,563 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	2026-12-16 18:16:25.733660210 +1100
+@@ -0,0 +1,602 @@
 +using System.Diagnostics.CodeAnalysis;
 +using System.Globalization;
 +using System.Runtime.InteropServices;
@@ -915,11 +897,14 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +
 +    private const int BlurHashSize = 16;
 +    private const int BlurCacheSize = 512;
++    private const int BlurHashDelayMs = 120;
++    private const int UnplayedTextCacheLimit = 64;
 +
 +    private static readonly Vector _dpi = new(96, 96);
 +    private static readonly RenderOptions _renderOptions = new() { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality };
 +    private static readonly Dictionary<string, LinkedListNode<(string Hash, Bitmap Bitmap)>> _blurCache = new(StringComparer.Ordinal);
 +    private static readonly LinkedList<(string Hash, Bitmap Bitmap)> _blurLru = new();
++    private static readonly Dictionary<int, FormattedText> _unplayedTextCache = [];
 +
 +    private static readonly IBrush _defaultFavoriteBrush = new SolidColorBrush(Color.Parse("#EF4444"));
 +    private static readonly IBrush _defaultBadgeBrush = new SolidColorBrush(Color.Parse("#00A4DC"));
@@ -928,7 +913,13 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +    private static readonly Typeface _badgeTypeface = new(FontFamily.Default, weight: FontWeight.Bold);
 +    private static readonly StreamGeometry _heartGeometry = CreateHeartGeometry();
 +    private static readonly StreamGeometry _checkmarkGeometry = CreateCheckmarkGeometry();
-+    private static readonly Pen _checkmarkPen = new(Brushes.White, 2.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
++
++    private static IBrush? _favoriteBrush;
++    private static IBrush? _badgeBrush;
++    private static IBrush? _onBadgeBrush;
++    private static IBrush? _rangeFillBrush;
++    private static IBrush? _progressTrackBrush;
++    private static Pen? _resolvedCheckmarkPen;
 +
 +    private IImageLease? _imageLease;
 +    private CancellationTokenSource? _loadCts;
@@ -1031,43 +1022,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +
 +        if (IsFavorite)
 +        {
-+            var favoriteBrush = GetThemeBrush("FavoriteBrush", _defaultFavoriteBrush);
 +            using (context.PushTransform(Matrix.CreateTranslation(8, 8)))
 +            {
-+                context.DrawGeometry(favoriteBrush, null, _heartGeometry);
++                context.DrawGeometry(FavoriteBrush, null, _heartGeometry);
 +            }
 +        }
 +
 +        if (IsPlayed)
 +        {
-+            var badgeBrush = GetThemeBrush("BadgeBrush", _defaultBadgeBrush);
-+            var onBadgeBrush = GetThemeBrush("OnBadgeBrush", Brushes.White);
 +            var circleRect = new Rect(rect.Width - 32, 8, 24, 24);
-+            context.DrawEllipse(badgeBrush, null, circleRect.Center, 12, 12);
++            context.DrawEllipse(BadgeBrush, null, circleRect.Center, 12, 12);
 +
-+            var checkPen = ReferenceEquals(onBadgeBrush, Brushes.White)
-+                ? _checkmarkPen
-+                : new Pen(onBadgeBrush, 2.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 +            using (context.PushTransform(Matrix.CreateTranslation(circleRect.Center.X, circleRect.Center.Y)))
 +            {
-+                context.DrawGeometry(null, checkPen, _checkmarkGeometry);
++                context.DrawGeometry(null, CheckmarkPen, _checkmarkGeometry);
 +            }
 +        }
 +        else if (UnplayedCount is > 0 and var count)
 +        {
-+            var badgeBrush = GetThemeBrush("BadgeBrush", _defaultBadgeBrush);
-+            var onBadgeBrush = GetThemeBrush("OnBadgeBrush", Brushes.White);
-+            var text = new FormattedText(
-+                count.ToString(CultureInfo.CurrentCulture),
-+                CultureInfo.CurrentCulture,
-+                FlowDirection.LeftToRight,
-+                _badgeTypeface,
-+                12,
-+                onBadgeBrush);
-+
++            var text = GetUnplayedFormattedText(count);
 +            var pillWidth = Math.Max(24, Math.Ceiling(text.Width) + 14);
 +            var pillRect = new Rect(rect.Width - 8 - pillWidth, 8, pillWidth, 24);
-+            context.DrawRectangle(badgeBrush, null, new RoundedRect(pillRect, 12));
++            context.DrawRectangle(BadgeBrush, null, new RoundedRect(pillRect, 12));
 +
 +            var textX = pillRect.X + ((pillRect.Width - text.Width) * 0.5);
 +            var textY = pillRect.Y + ((pillRect.Height - text.Height) * 0.5);
@@ -1080,14 +1056,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +            if (trackWidth > 0)
 +            {
 +                var trackRect = new Rect(8, rect.Height - 12, trackWidth, 4);
-+                var trackBrush = GetThemeBrush("ProgressTrackBrush", _defaultProgressTrackBrush);
-+                var fillBrush = GetThemeBrush("RangeFillBrush", _defaultRangeFillBrush);
-+                context.DrawRectangle(trackBrush, null, new RoundedRect(trackRect, 2));
++                context.DrawRectangle(ProgressTrackBrush, null, new RoundedRect(trackRect, 2));
 +
 +                var fillWidth = trackWidth * Math.Clamp(progress, 0, 1);
 +                if (fillWidth > 0)
 +                {
-+                    context.DrawRectangle(fillBrush, null, new RoundedRect(new Rect(8, rect.Height - 12, fillWidth, 4), 2));
++                    context.DrawRectangle(RangeFillBrush, null, new RoundedRect(new Rect(8, rect.Height - 12, fillWidth, 4), 2));
 +                }
 +            }
 +        }
@@ -1263,6 +1237,18 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +        try
 +        {
 +            var token = cts.Token;
++
++            // Fast LAN posters arrive within ~30-60 ms, so wait briefly before spending CPU/GPU on an uncached BlurHash.
++            await Task.Delay(BlurHashDelayMs, token).ConfigureAwait(true);
++
++            if (token.IsCancellationRequested
++                || _imageLease is not null
++                || !this.IsAttachedToVisualTree()
++                || !string.Equals(hash, BlurHash, StringComparison.Ordinal))
++            {
++                return;
++            }
++
 +            var pixels = await Task.Run(
 +                () =>
 +                {
@@ -1380,6 +1366,41 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +        var srcX = (imageSize.Width - srcWidth) * 0.5;
 +        var srcY = (imageSize.Height - srcHeight) * 0.5;
 +        return new Rect(srcX, srcY, srcWidth, srcHeight);
++    }
++
++    private static IBrush FavoriteBrush => _favoriteBrush ??= GetThemeBrush("FavoriteBrush", _defaultFavoriteBrush);
++
++    private static IBrush BadgeBrush => _badgeBrush ??= GetThemeBrush("BadgeBrush", _defaultBadgeBrush);
++
++    private static IBrush OnBadgeBrush => _onBadgeBrush ??= GetThemeBrush("OnBadgeBrush", Brushes.White);
++
++    private static IBrush RangeFillBrush => _rangeFillBrush ??= GetThemeBrush("RangeFillBrush", _defaultRangeFillBrush);
++
++    private static IBrush ProgressTrackBrush => _progressTrackBrush ??= GetThemeBrush("ProgressTrackBrush", _defaultProgressTrackBrush);
++
++    private static Pen CheckmarkPen => _resolvedCheckmarkPen ??= new Pen(OnBadgeBrush, 2.0, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
++
++    private static FormattedText GetUnplayedFormattedText(int count)
++    {
++        if (_unplayedTextCache.TryGetValue(count, out var cached))
++        {
++            return cached;
++        }
++
++        if (_unplayedTextCache.Count >= UnplayedTextCacheLimit)
++        {
++            _unplayedTextCache.Clear();
++        }
++
++        var text = new FormattedText(
++            count.ToString(CultureInfo.CurrentCulture),
++            CultureInfo.CurrentCulture,
++            FlowDirection.LeftToRight,
++            _badgeTypeface,
++            12,
++            OnBadgeBrush);
++        _unplayedTextCache[count] = text;
++        return text;
 +    }
 +
 +    private static IBrush GetThemeBrush(string key, IBrush fallback)
@@ -2334,7 +2355,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      </Thickness>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 18:03:19.270960135 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-16 18:16:01.683850407 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -2419,7 +2440,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
                          <Border Classes="card-focus" />
                      </Panel>
                  </Border>
-@@ -96,6 +48,55 @@
+@@ -96,6 +48,56 @@
          </Button>
      </DataTemplate>
  
@@ -2452,41 +2473,53 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
 +            </Button>
 +        </DataTemplate>
 +
-+        <DataTemplate x:Key="SeerrRowTemplate" x:DataType="models:SeerrRowModel">
-+            <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasItems}">
-+                <TextBlock Margin="{DynamicResource PageMargin}"
-+                           Classes="h3"
-+                           Text="{Binding Name}" />
-+                <ScrollViewer HorizontalScrollBarVisibility="Hidden"
-+                              IsScrollChainingEnabled="False"
-+                              VerticalScrollBarVisibility="Disabled">
-+                    <ItemsRepeater Margin="{DynamicResource RowPadding}"
-+                                   ClipToBounds="False"
-+                                   HorizontalCacheLength="0.5"
-+                                   ItemTemplate="{StaticResource SeerrCardTemplate}"
-+                                   ItemsSource="{Binding Items}">
-+                        <ItemsRepeater.Layout>
-+                            <StackLayout Orientation="Horizontal" Spacing="16" />
-+                        </ItemsRepeater.Layout>
-+                    </ItemsRepeater>
-+                </ScrollViewer>
-+            </StackPanel>
-+        </DataTemplate>
++    <ItemsPanelTemplate x:Key="CardRowPanelTemplate">
++        <StackPanel Orientation="Horizontal"
++                    Spacing="16" />
++    </ItemsPanelTemplate>
++
++    <DataTemplate x:Key="SeerrRowTemplate" x:DataType="models:SeerrRowModel">
++        <StackPanel Margin="0,8,0,0" IsVisible="{Binding HasItems}">
++            <TextBlock Margin="{DynamicResource PageMargin}"
++                       Classes="h3"
++                       Text="{Binding Name}" />
++            <ScrollViewer HorizontalScrollBarVisibility="Hidden"
++                          IsScrollChainingEnabled="False"
++                          VerticalScrollBarVisibility="Disabled">
++                <ItemsControl Margin="{DynamicResource RowPadding}"
++                              ClipToBounds="False"
++                              ItemTemplate="{StaticResource SeerrCardTemplate}"
++                              ItemsPanel="{StaticResource CardRowPanelTemplate}"
++                              ItemsSource="{Binding Items}" />
++            </ScrollViewer>
++        </StackPanel>
++    </DataTemplate>
      <!--  A horizontally scrolling row of cards  -->
      <DataTemplate x:Key="CardRowTemplate"
                    x:DataType="models:HomeRowModel">
-@@ -105,9 +106,11 @@
+@@ -105,16 +107,13 @@
                         Classes="h3"
                         Text="{Binding Name}" />
              <ScrollViewer HorizontalScrollBarVisibility="Hidden"
 +                          IsScrollChainingEnabled="False"
                            VerticalScrollBarVisibility="Disabled">
-                 <ItemsRepeater Margin="{DynamicResource RowPadding}"
-                                ClipToBounds="False"
-+                               HorizontalCacheLength="0.5"
-                                ItemTemplate="{StaticResource ItemCardTemplate}"
-                                ItemsSource="{Binding Items}">
-                     <ItemsRepeater.Layout>
+-                <ItemsRepeater Margin="{DynamicResource RowPadding}"
+-                               ClipToBounds="False"
+-                               ItemTemplate="{StaticResource ItemCardTemplate}"
+-                               ItemsSource="{Binding Items}">
+-                    <ItemsRepeater.Layout>
+-                        <StackLayout Orientation="Horizontal"
+-                                     Spacing="16" />
+-                    </ItemsRepeater.Layout>
+-                </ItemsRepeater>
++                <ItemsControl Margin="{DynamicResource RowPadding}"
++                              ClipToBounds="False"
++                              ItemTemplate="{StaticResource ItemCardTemplate}"
++                              ItemsPanel="{StaticResource CardRowPanelTemplate}"
++                              ItemsSource="{Binding Items}" />
+             </ScrollViewer>
+         </StackPanel>
+     </DataTemplate>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-16 12:22:09.166403019 +1100
@@ -2730,52 +2763,6 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
 +    {
 +    }
 +}
-diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/PooledBitmapDecoder.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/PooledBitmapDecoder.cs
---- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/PooledBitmapDecoder.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/PooledBitmapDecoder.cs	2026-12-16 18:03:19.316959759 +1100
-@@ -16,6 +16,8 @@
-     // Most card images fit, and the buffer stays below the large object heap threshold.
-     private const int InitialBufferSize = 64 * 1024;
- 
-+    private static readonly SemaphoreSlim _decodeGate = new(4, 4);
-+
-     private readonly IImageDecoder _decoder;
- 
-     /// <summary>
-@@ -34,7 +36,15 @@
- 
-         if (stream is MemoryStream memory && memory.TryGetBuffer(out var contents))
-         {
--            return await _decoder.DecodeAsync(contents.AsMemory((int)memory.Position), cancellationToken).ConfigureAwait(false);
-+            await _decodeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-+            try
-+            {
-+                return await _decoder.DecodeAsync(contents.AsMemory((int)memory.Position), cancellationToken).ConfigureAwait(false);
-+            }
-+            finally
-+            {
-+                _decodeGate.Release();
-+            }
-         }
- 
-         // One spare byte lets a known length finish on the read that returns 0 instead of growing the buffer.
-@@ -62,7 +72,15 @@
-             }
- 
-             cancellationToken.ThrowIfCancellationRequested();
--            return await _decoder.DecodeAsync(buffer.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
-+            await _decodeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-+            try
-+            {
-+                return await _decoder.DecodeAsync(buffer.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
-+            }
-+            finally
-+            {
-+                _decodeGate.Release();
-+            }
-         }
-         finally
-         {
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/SkiaImageDecoder.cs	2026-12-16 17:33:37.418429471 +1100
@@ -5385,7 +5372,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-06 22:03:48.383901150 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SearchView.axaml	2026-12-16 18:16:01.694850319 +1100
 @@ -3,6 +3,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:Jellyfin.Avalonia.Controls"
@@ -5394,7 +5381,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                     xmlns:strings="clr-namespace:Jellyfin.Mvvm.Strings;assembly=Jellyfin.Mvvm"
                     xmlns:vm="clr-namespace:Jellyfin.Mvvm.ViewModels;assembly=Jellyfin.Mvvm"
                     x:DataType="vm:SearchViewModel">
-@@ -23,11 +24,80 @@
+@@ -23,11 +24,79 @@
  
          <ScrollViewer Grid.Row="1"
                        HorizontalScrollBarVisibility="Disabled">
@@ -5411,15 +5398,14 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +                    <TextBlock Margin="{DynamicResource PageMargin}"
 +                               Classes="h3"
 +                               Text="{x:Static strings:Strings.Seerr_FromSeerr}" />
-+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-+                        <ItemsRepeater Margin="{DynamicResource RowPadding}"
-+                                       ClipToBounds="False"
-+                                       ItemTemplate="{StaticResource SeerrCardTemplate}"
-+                                       ItemsSource="{Binding SeerrResults}">
-+                            <ItemsRepeater.Layout>
-+                                <StackLayout Orientation="Horizontal" Spacing="16" />
-+                            </ItemsRepeater.Layout>
-+                        </ItemsRepeater>
++                    <ScrollViewer HorizontalScrollBarVisibility="Hidden"
++                                  IsScrollChainingEnabled="False"
++                                  VerticalScrollBarVisibility="Disabled">
++                        <ItemsControl Margin="{DynamicResource RowPadding}"
++                                      ClipToBounds="False"
++                                      ItemTemplate="{StaticResource SeerrCardTemplate}"
++                                      ItemsPanel="{StaticResource CardRowPanelTemplate}"
++                                      ItemsSource="{Binding SeerrResults}" />
 +                    </ScrollViewer>
 +                </StackPanel>
 +            </StackPanel>
@@ -8695,8 +8681,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings
  </root>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-16 18:03:19.294959938 +1100
-@@ -0,0 +1,116 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs	2026-12-16 18:15:50.887935814 +1100
+@@ -0,0 +1,112 @@
 +using System.Collections.ObjectModel;
 +using Jellyfin.Mvvm.Models;
 +using Jellyfin.Mvvm.Services;
@@ -8798,13 +8784,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +                }
 +            }
 +
-+            for (var i = 0; i < pendingRows.Count; i++)
++            foreach (var row in pendingRows)
 +            {
-+                Rows.Add(pendingRows[i]);
-+                if (i + 1 < pendingRows.Count)
-+                {
-+                    await Task.Delay(16).ConfigureAwait(true);
-+                }
++                Rows.Add(row);
 +            }
 +        }
 +        catch (Exception ex)
@@ -8815,73 +8797,20 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-16 18:03:19.283960029 +1100
-@@ -185,22 +185,52 @@
-     private async Task LoadRowsAsync(bool refreshOnly)
-     {
-         _lastRefresh = DateTime.UtcNow;
--        var tasks = _rowLoaders
--            .Where(r => !refreshOnly || r.Refresh)
--            .Select(async r =>
-+        var active = _rowLoaders.Where(r => !refreshOnly || r.Refresh).ToList();
-+        var results = await Task.WhenAll(active.Select(async r =>
-+        {
-+            try
-             {
--                try
--                {
--                    var items = await r.Loader().ConfigureAwait(true);
--                    r.Row.Items = items;
--                }
--                catch (Exception ex)
-+                return (r.Row, Items: (IReadOnlyList<ItemCardModel>?)await r.Loader().ConfigureAwait(false));
-+            }
-+            catch (Exception ex)
-+            {
-+                _logger.LogWarning(ex, "Unable to load home row {Row}", r.Row.Name);
-+                return (r.Row, Items: null);
-+            }
-+        })).ConfigureAwait(true);
-+
-+        var nonEmptyCount = 0;
-+        for (var i = 0; i < results.Length; i++)
-+        {
-+            if (results[i].Items is { Count: > 0 })
-+            {
-+                nonEmptyCount++;
-+            }
-+        }
-+
-+        var appliedNonEmpty = 0;
-+        foreach (var (row, items) in results)
-+        {
-+            if (items is null)
-+            {
-+                continue;
-+            }
-+
-+            var hasItems = items.Count > 0;
-+            if (!ItemsEquivalent(row.Items, items))
-+            {
-+                row.Items = items;
-+                if (!refreshOnly && hasItems && appliedNonEmpty + 1 < nonEmptyCount)
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-16 18:15:50.874935916 +1100
+@@ -192,7 +192,10 @@
+                 try
                  {
--                    _logger.LogWarning(ex, "Unable to load home row {Row}", r.Row.Name);
-+                    await Task.Delay(16).ConfigureAwait(true);
+                     var items = await r.Loader().ConfigureAwait(true);
+-                    r.Row.Items = items;
++                    if (!ItemsEquivalent(r.Row.Items, items))
++                    {
++                        r.Row.Items = items;
++                    }
                  }
--            });
-+            }
- 
--        await Task.WhenAll(tasks).ConfigureAwait(true);
-+            if (hasItems)
-+            {
-+                appliedNonEmpty++;
-+            }
-+        }
- 
-         if (FocusedCard is null)
-         {
-@@ -213,4 +243,31 @@
+                 catch (Exception ex)
+                 {
+@@ -213,4 +216,31 @@
              }
          }
      }
