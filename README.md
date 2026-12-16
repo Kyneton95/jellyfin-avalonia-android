@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.30 |
+| Version name | 0.1.31 |
 
 Build command (from `src/`):
 
@@ -51,13 +51,14 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 ## Caveats
 
 - Upstream describes the client as experimental and pre-release; bugs are expected.
-- Known missing features (upstream, not packaging): Live TV/DVR, SyncPlay, trickplay scrub previews, offline downloads, lyrics, outbound casting.
+- Known missing features (upstream, not packaging): Live TV/DVR, SyncPlay, offline downloads, lyrics, outbound casting.
 - Releases from this repo are built on demand, not on a schedule.
 
 ## Phone layout changes (0.1.2+)
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Trickplay scrub previews & clean mobile Home background (0.1.31): added Native AOT-safe Trickplay scrub previews (reads `BaseItemDto.Trickplay` via Kiota's `UntypedObject` with zero reflection, fetches sprite tiles lazily via the Jellyfin SDK only while scrubbing with an 8-tile bounded LRU cache, crops directly on the GPU with zero intermediate bitmap allocations, slides above the seek thumb via `TranslateTransform`, and hides the centre transport buttons while scrubbing); stopped mobile browse pages (Home, Library, Search) from locking onto the first item's random show backdrop after 0.5 s so the aurora sky stays clean while browsing, while Item Details still shows each item's own backdrop.
 - Front-page & player performance overhaul (0.1.30): moved `BackdropGlow` aurora rendering off the UI thread at capped 480 px resolution with the veil baked in and hid it during playback or when a backdrop covers it; stopped touch-scrolling across Home/Library cards from firing `FocusCardCommand` (which was downloading hidden logos and triggering full-screen backdrop cross-fades mid-scroll); switched `BlurHashImage` to 16×16 + fast bilinear scaling and hid it automatically once each poster loads; vertically virtualised Home and Discover rows with `ItemsRepeater`; disabled mobile `PageView` focus-polling timers and card hover/focus transitions; made the first skip/double-tap seek immediately (0 ms) while coalescing rapid spam taps; switched the player overlay to `IsVisible` with lightweight top/bottom scrim strips (no full-screen `SaveLayer` fade or hidden tick layouts); scoped `.overlay-open` to just the two floating prompts; throttled `EndsAtText` to minute boundaries; and quantised brightness swipes to 1% steps using `ScaleTransform`.
 - Player UI bug audit & YouTube-style seeking (0.1.29): fixed the stuck seek-pill timer race (monotonic tick cutoff with 100 ms cushion + fallback cleanup); fixed Play/Pause and tapped controls turning dark/grey on phones (stopped directional auto-focus on mobile and suppressed sticky touch `:pointerover` / `PageView` `:focus-visible` inversion in favour of clean white icons + `:pressed` feedback); switched phone double-tap seeking to YouTube/Netflix style (only the left/right delta + target-time pill, no duplicate bottom seek bar, double-tap cancels single-tap immediately on Tap 2 touch-down, and rapid/back-and-forth skips chain and coalesce into one 150 ms libVLC seek); redesigned the compact Next Up card with a side-by-side thumbnail so it never clips into the top bar when the overlay and secondary Skip credits button are both open; fixed touch seek drags leaving `ChapterHint` or `IsScrubbing` stuck; and deduplicated Android volume slider binder calls.
 - Modernised phone playback UI (0.1.28): credits segments with a next episode now promote directly to the Next Up prompt (even when filler/previews follow the credits) with a secondary "Skip credits" button when post-credits content remains and a dismiss button; the skip button and Next Up card sit in the bottom-right thumb zone (clear of Android's edge-back gesture) with larger tap targets and lift above the seek bar only while the overlay is open; added an optional left-side vertical swipe gesture for per-window screen brightness (with a Settings toggle, no right-side volume swipe) and an overlay Volume/Mute popover synced to Android's media stream; centred Play/Pause and skip transport controls over a top/bottom gradient scrim, added a floating scrub timestamp/chapter preview, cumulative double-tap seek pills, tap-to-toggle remaining time, Ends-at display, speed badge and zoom/speed HUD pills, and changed phone centre double-tap to toggle play/pause instead of leaving fullscreen.
