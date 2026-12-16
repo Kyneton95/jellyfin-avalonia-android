@@ -380,20 +380,32 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropGl
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs
 --- ./src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-07 21:38:08.510335155 +1100
-@@ -34,6 +34,12 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/BackdropImage.cs	2026-12-16 14:09:12.752599560 +1100
+@@ -34,14 +34,20 @@
      public static readonly StyledProperty<string?> SourceProperty =
          AvaloniaProperty.Register<BackdropImage, string?>(nameof(Source));
  
+-    // Blurring removes the detail a wider image would hold.
+-    private const int DecodeWidth = 640;
 +    /// <summary>
 +    /// Defines the <see cref="IsCovered"/> property.
 +    /// </summary>
 +    public static readonly DirectProperty<BackdropImage, bool> IsCoveredProperty =
 +        AvaloniaProperty.RegisterDirect<BackdropImage, bool>(nameof(IsCovered), o => o.IsCovered);
 +
-     // Blurring removes the detail a wider image would hold.
-     private const int DecodeWidth = 640;
++    // Blurring removes the detail a wider image would hold; 384 px decodes & blurs ~2.8x faster on phones.
++    private const int DecodeWidth = 384;
  
+     // About 4 pixels on screen when the backdrop fills a 1920 pixel wide window; it scales with the window width.
+     private const float BlurSigma = 4f * DecodeWidth / 1920;
+-    private const int CacheSize = 4;
++    private const int CacheSize = 8;
+ 
+-    private static readonly TimeSpan _fadeDuration = TimeSpan.FromMilliseconds(400);
++    private static readonly TimeSpan _fadeDuration = TimeSpan.FromMilliseconds(250);
+ 
+     // Shared by every backdrop control and only touched on the UI thread.
+     private static readonly LinkedList<(string Url, Bitmap Bitmap)> _cache = new();
 @@ -56,6 +62,7 @@
      private readonly Image _back;
      private IDisposable? _swapTimer;
@@ -417,6 +429,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/BackdropIm
 +
      private static HttpClient HttpClient
          => _httpClient ??= App.Services.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientNames.Default);
+ 
+@@ -92,7 +108,7 @@
+         {
+             // Delay slightly so quickly moving focus across cards doesn't load every backdrop.
+             _swapTimer?.Dispose();
+-            _swapTimer = DispatcherTimer.RunOnce(() => LoadAsync(Source).SafeFireAndForget(), TimeSpan.FromMilliseconds(250));
++            _swapTimer = DispatcherTimer.RunOnce(() => LoadAsync(Source).SafeFireAndForget(), TimeSpan.FromMilliseconds(100));
+         }
+     }
  
 @@ -103,6 +119,7 @@
          _loadCancellation?.Cancel();
@@ -690,17 +711,40 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/ChapterMar
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs
 --- ./src/Jellyfin.Avalonia/Controls/PageView.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-12-16 13:25:33.808096822 +1100
-@@ -4,6 +4,8 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/PageView.cs	2026-12-16 14:09:12.735599697 +1100
+@@ -1,9 +1,14 @@
+ using Avalonia;
+ using Avalonia.Controls;
++using Avalonia.Controls.Primitives;
+ using Avalonia.Input;
  using Avalonia.Interactivity;
  using Avalonia.Threading;
  using Avalonia.VisualTree;
++using Jellyfin.Mvvm.Models;
 +using Jellyfin.Mvvm.Services;
++using Jellyfin.Mvvm.ViewModels.Facades;
 +using Microsoft.Extensions.DependencyInjection;
  
  namespace Jellyfin.Avalonia.Controls;
  
-@@ -52,11 +54,19 @@
+@@ -23,6 +28,8 @@
+     // Item repeaters recycle elements, so the last focused element may show another item by the time the
+     // page is shown again. The item it showed is kept to find the element that shows it now.
+     private WeakReference<object>? _lastFocusedItem;
++    private WeakReference<ScrollViewer>? _lastScrolledViewer;
++    private DispatcherTimer? _scrollBackdropTimer;
+     private NavigationMethod _lastFocusMethod;
+     private bool _focusTouched;
+ 
+@@ -36,6 +43,7 @@
+         AddHandler(KeyDownEvent, OnKeyDown);
+         AddHandler(KeyDownEvent, (_, _) => _focusTouched = true, RoutingStrategies.Tunnel, handledEventsToo: true);
+         AddHandler(PointerPressedEvent, (_, _) => _focusTouched = true, RoutingStrategies.Tunnel, handledEventsToo: true);
++        AddHandler(ScrollViewer.ScrollChangedEvent, OnMobileScrollChanged, RoutingStrategies.Bubble);
+     }
+ 
+     /// <summary>
+@@ -52,11 +60,19 @@
      /// <param name="value">The value.</param>
      public static void SetIsInitialFocus(Control control, bool value) => control.SetValue(IsInitialFocusProperty, value);
  
@@ -720,7 +764,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          var topLevel = TopLevel.GetTopLevel(this);
          var focused = topLevel?.FocusManager?.GetFocusedElement() as Visual;
          if (focused is not null && this.IsVisualAncestorOf(focused))
-@@ -86,7 +96,7 @@
+@@ -86,7 +102,7 @@
      /// </summary>
      public void FocusInitialIfUntouched()
      {
@@ -729,7 +773,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          {
              return;
          }
-@@ -117,6 +127,11 @@
+@@ -109,6 +125,7 @@
+     {
+         // Returning to the page restores the last focused control, which takes precedence over initial focus.
+         _focusTouched = true;
++        _scrollBackdropTimer?.Stop();
+         base.OnDetachedFromVisualTree(e);
+     }
+ 
+@@ -117,6 +134,11 @@
      /// </summary>
      protected void ScheduleFocus()
      {
@@ -741,6 +793,102 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/PageView.c
          // Content is often populated asynchronously, retry a few times.
          var attempts = 0;
          DispatcherTimer.Run(
+@@ -226,4 +248,95 @@
+             e.Handled = true;
+         }
+     }
++
++    private void OnMobileScrollChanged(object? sender, ScrollChangedEventArgs e)
++    {
++        if (!IsMobile || DataContext is not BrowseViewModel)
++        {
++            return;
++        }
++
++        if (Math.Abs(e.OffsetDelta.X) < 0.5 && Math.Abs(e.OffsetDelta.Y) < 0.5)
++        {
++            return;
++        }
++
++        if (e.Source is ScrollViewer scrollViewer)
++        {
++            _lastScrolledViewer = new WeakReference<ScrollViewer>(scrollViewer);
++        }
++
++        if (_scrollBackdropTimer is null)
++        {
++            _scrollBackdropTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
++            _scrollBackdropTimer.Tick += (_, _) =>
++            {
++                _scrollBackdropTimer.Stop();
++                UpdateBackdropFromVisibleCard();
++            };
++        }
++
++        _scrollBackdropTimer.Stop();
++        _scrollBackdropTimer.Start();
++    }
++
++    private void UpdateBackdropFromVisibleCard()
++    {
++        if (!this.IsAttachedToVisualTree() || DataContext is not BrowseViewModel || Bounds.Width <= 0 || Bounds.Height <= 0)
++        {
++            return;
++        }
++
++        // If the user just swiped a horizontal row, pick the visible card inside that row; otherwise pick from the page.
++        Visual searchRoot = this;
++        var targetX = Bounds.Width * 0.25;
++        var targetY = Bounds.Height * 0.22;
++        if (_lastScrolledViewer?.TryGetTarget(out var scrollViewer) == true
++            && this.IsVisualAncestorOf(scrollViewer)
++            && scrollViewer.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled
++            && scrollViewer.TranslatePoint(default, this) is { } rowOrigin
++            && rowOrigin.Y + scrollViewer.Bounds.Height > 0
++            && rowOrigin.Y < Bounds.Height)
++        {
++            searchRoot = scrollViewer;
++            targetY = rowOrigin.Y + (scrollViewer.Bounds.Height * 0.5);
++        }
++
++        string? bestUrl = null;
++        var bestDistance = double.MaxValue;
++        foreach (var button in searchRoot.GetVisualDescendants().OfType<Button>())
++        {
++            if (button.DataContext is not ItemCardModel { BackdropUrl: { Length: > 0 } url }
++                || !button.IsEffectivelyVisible
++                || button.Bounds.Width <= 0
++                || button.Bounds.Height <= 0)
++            {
++                continue;
++            }
++
++            if (button.TranslatePoint(new Point(button.Bounds.Width * 0.5, button.Bounds.Height * 0.5), this) is not { } center)
++            {
++                continue;
++            }
++
++            if (center.X < 0 || center.X > Bounds.Width || center.Y < 0 || center.Y > Bounds.Height)
++            {
++                continue;
++            }
++
++            var dx = center.X - targetX;
++            var dy = center.Y - targetY;
++            var distance = (dx * dx) + (dy * dy);
++            if (distance < bestDistance)
++            {
++                bestDistance = distance;
++                bestUrl = url;
++            }
++        }
++
++        if (!string.IsNullOrEmpty(bestUrl))
++        {
++            App.Services.GetService<IBackdropService>()?.SetBackdrop(bestUrl);
++        }
++    }
+ }
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs
 --- ./src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/TrickplayPreview.cs	2026-12-16 13:34:13.497898430 +1100
@@ -7303,16 +7451,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/HomeViewMode
      /// </summary>
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 13:32:17.323614124 +1100
-@@ -22,6 +22,7 @@
-     private readonly IPreferencesService _preferencesService;
-     private readonly IAuthenticationService _authenticationService;
-     private readonly IApplicationService _applicationService;
-+    private readonly IDeviceInfo _deviceInfo;
-     private readonly PlaybackManager _playbackManager;
-     private readonly Timer _clockTimer;
- 
-@@ -55,6 +56,9 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 14:09:12.715599857 +1100
+@@ -55,6 +55,9 @@
      [ObservableProperty]
      private bool _showBackdrop;
  
@@ -7322,31 +7462,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
      /// <summary>
      /// Initializes a new instance of the <see cref="MainViewModel"/> class.
      /// </summary>
-@@ -66,6 +70,7 @@
-     /// <param name="preferencesService">The preferences service.</param>
-     /// <param name="authenticationService">The authentication service.</param>
-     /// <param name="applicationService">The application service.</param>
-+    /// <param name="deviceInfo">The device info.</param>
-     /// <param name="playbackManager">The playback manager.</param>
-     public MainViewModel(
-         INavigationService navigationService,
-@@ -76,6 +81,7 @@
-         IPreferencesService preferencesService,
-         IAuthenticationService authenticationService,
-         IApplicationService applicationService,
-+        IDeviceInfo deviceInfo,
-         PlaybackManager playbackManager)
-     {
-         _navigationService = navigationService;
-@@ -86,6 +92,7 @@
-         _preferencesService = preferencesService;
-         _authenticationService = authenticationService;
-         _applicationService = applicationService;
-+        _deviceInfo = deviceInfo;
-         _playbackManager = playbackManager;
- 
-         _navigationService.Navigated += OnNavigated;
-@@ -137,6 +144,15 @@
+@@ -137,6 +140,15 @@
      }
  
      [RelayCommand]
@@ -7362,15 +7478,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
      private async Task GoSearchAsync()
      {
          if (CurrentPage is not SearchViewModel)
-@@ -186,11 +202,16 @@
-         ShowToolbar = CurrentPage?.ShowToolbar ?? false;
+@@ -187,10 +199,12 @@
          ActiveToolbarItem = CurrentPage?.ActiveToolbarItem ?? ToolbarItem.None;
          CanGoBack = _navigationService.CanGoBack;
--        ShowBackdrop = CurrentPage?.UsesBackdrop == true;
-+        // Phones have no hover cursor or browse header, so browse pages (Home/Library/Search) keep the
-+        // clean shell background instead of locking onto the first item's backdrop; Item Details still shows its own.
-+        ShowBackdrop = CurrentPage?.UsesBackdrop == true
-+            && (_deviceInfo.FormFactor != DeviceFormFactor.Mobile || CurrentPage is not BrowseViewModel);
+         ShowBackdrop = CurrentPage?.UsesBackdrop == true;
 +        ShowShellBackground = CurrentPage is not PlayerViewModel;
  
 -        if (CurrentPage?.UsesBackdrop != true)
@@ -7381,7 +7492,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
          }
      }
  
-@@ -205,7 +226,7 @@
+@@ -205,7 +219,7 @@
      }
  
      private void OnBackdropChanged(object? sender, EventArgs e)
