@@ -1464,7 +1464,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/MainView.axam
      /// <inheritdoc />
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 12:25:46.447040826 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 12:51:21.804997047 +1100
 @@ -15,7 +15,15 @@
              <Setter Property="Transitions">
                  <Transitions>
@@ -1482,42 +1482,94 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </Transitions>
              </Setter>
          </Style>
-@@ -31,16 +39,313 @@
+@@ -31,16 +39,368 @@
              <Setter Property="Foreground" Value="{DynamicResource OnImageDisabledBrush}" />
          </Style>
          <Style Selector="Button.player icons|FluentIcon">
+-            <Setter Property="Width" Value="28" />
+-            <Setter Property="Height" Value="28" />
 +            <Setter Property="Width" Value="24" />
 +            <Setter Property="Height" Value="24" />
 +        </Style>
 +        <Style Selector="Button.player.hero">
 +            <Setter Property="Width" Value="72" />
 +            <Setter Property="Height" Value="72" />
-+            <Setter Property="Background" Value="#7A000000" />
++            <Setter Property="Background" Value="Transparent" />
 +        </Style>
 +        <Style Selector="Button.player.hero icons|FluentIcon">
-+            <Setter Property="Width" Value="38" />
-+            <Setter Property="Height" Value="38" />
++            <Setter Property="Width" Value="42" />
++            <Setter Property="Height" Value="42" />
 +        </Style>
 +        <Style Selector="Button.player.transport-secondary">
 +            <Setter Property="Width" Value="54" />
 +            <Setter Property="Height" Value="54" />
-+            <Setter Property="Background" Value="#55000000" />
++            <Setter Property="Background" Value="Transparent" />
 +        </Style>
 +        <Style Selector="Button.player.transport-secondary icons|FluentIcon">
-             <Setter Property="Width" Value="28" />
-             <Setter Property="Height" Value="28" />
-         </Style>
--        <Style Selector="Button.player.large icons|FluentIcon">
--            <Setter Property="Width" Value="40" />
--            <Setter Property="Height" Value="40" />
++            <Setter Property="Width" Value="30" />
++            <Setter Property="Height" Value="30" />
++        </Style>
 +        <Style Selector="Button.player.transport-tertiary">
 +            <Setter Property="Width" Value="44" />
 +            <Setter Property="Height" Value="44" />
-+            <Setter Property="Background" Value="#44000000" />
++            <Setter Property="Background" Value="Transparent" />
 +        </Style>
 +        <Style Selector="Button.player.transport-tertiary icons|FluentIcon">
-+            <Setter Property="Width" Value="22" />
-+            <Setter Property="Height" Value="22" />
++            <Setter Property="Width" Value="24" />
++            <Setter Property="Height" Value="24" />
++        </Style>
++        <!--  On touch phones, suppress sticky :pointerover and PageView's :focus-visible inversion; use :pressed instead.  -->
++        <Style Selector=".compact Button.player:pointerover, .compact Button.player:focus-visible">
++            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.player:pressed">
++            <Setter Property="Background" Value="#38FFFFFF" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="scale(0.94)" />
++        </Style>
++        <Style Selector=".compact Button.accent:pointerover, .compact Button.accent:focus-visible">
++            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.accent:pressed">
++            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="scale(0.96)" />
++        </Style>
++        <Style Selector=".compact Button.player-time:pointerover, .compact Button.player-time:focus-visible">
++            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.player-time:pressed">
++            <Setter Property="Background" Value="#33FFFFFF" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++        </Style>
++        <Style Selector=".compact Button.nextup-primary:pointerover, .compact Button.nextup-primary:focus-visible">
++            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.nextup-secondary:pointerover, .compact Button.nextup-secondary:focus-visible">
++            <Setter Property="Background" Value="#26FFFFFF" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.nextup-secondary:pressed">
++            <Setter Property="Background" Value="#44FFFFFF" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++        </Style>
++        <Style Selector=".compact Button.panel-close:pointerover, .compact Button.panel-close:focus-visible">
++            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Foreground" Value="{DynamicResource OnBackgroundDimBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.panel-close:pressed">
++            <Setter Property="Background" Value="#33FFFFFF" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
 +        </Style>
 +        <Style Selector="Button.player-time">
 +            <Setter Property="Background" Value="Transparent" />
@@ -1568,8 +1620,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Margin" Value="0,24,24,24" />
 +            <Setter Property="Padding" Value="20" />
 +        </Style>
-+        <Style Selector="StackPanel#SeekPreviewBar">
-+            <Setter Property="Margin" Value="48,0,48,36" />
++        <Style Selector="Grid#SeekPreviewBar">
++            <Setter Property="Margin" Value="48,0,48,28" />
 +        </Style>
 +
 +        <!--  Skip button: bottom-right thumb zone, lifts above seek bar only while overlay is open  -->
@@ -1649,8 +1701,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Margin" Value="0,14,16,14" />
 +            <Setter Property="Padding" Value="16" />
 +        </Style>
-+        <Style Selector=".compact StackPanel#SeekPreviewBar">
-+            <Setter Property="Margin" Value="28,0,28,22" />
++        <Style Selector=".compact Grid#SeekPreviewBar">
++            <Setter Property="Margin" Value="24,0,24,14" />
 +        </Style>
 +        <Style Selector=".compact Button#SkipSegmentButton">
 +            <Setter Property="Margin" Value="24,0,28,28" />
@@ -1688,11 +1740,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        <Style Selector=".compact Border#NextUpPanel">
 +            <Setter Property="Margin" Value="24,0,28,24" />
 +            <Setter Property="Padding" Value="12" />
-+            <Setter Property="MinWidth" Value="250" />
-+            <Setter Property="MaxWidth" Value="330" />
++            <Setter Property="MinWidth" Value="260" />
++            <Setter Property="MaxWidth" Value="360" />
 +        </Style>
 +        <Style Selector=".compact .overlay-open Border#NextUpPanel">
-+            <Setter Property="Margin" Value="24,0,28,104" />
++            <Setter Property="Margin" Value="24,0,28,96" />
 +        </Style>
 +        <Style Selector="Button.nextup-primary">
 +            <Setter Property="Background" Value="Transparent" />
@@ -1745,10 +1797,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
 +        </Style>
 +        <Style Selector="Border#NextUpImage">
-+            <Setter Property="Height" Value="160" />
++            <Setter Property="Width" Value="120" />
++            <Setter Property="Height" Value="68" />
 +        </Style>
 +        <Style Selector=".compact Border#NextUpImage">
-+            <Setter Property="Height" Value="72" />
++            <Setter Property="Width" Value="96" />
++            <Setter Property="Height" Value="54" />
 +        </Style>
 +        <Style Selector="StackPanel#NextUpContent">
 +            <Setter Property="Spacing" Value="10" />
@@ -1761,7 +1815,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        </Style>
 +        <Style Selector=".compact TextBlock#NextUpSubtitle">
 +            <Setter Property="MaxLines" Value="1" />
-+        </Style>
+         </Style>
+-        <Style Selector="Button.player.large icons|FluentIcon">
+-            <Setter Property="Width" Value="40" />
+-            <Setter Property="Height" Value="40" />
 +
 +        <Style Selector="Border#FinishedPanel">
 +            <Setter Property="HorizontalAlignment" Value="Center" />
@@ -1800,7 +1857,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <!--  Audio: artwork over a blurred backdrop  -->
          <Panel IsVisible="{Binding !IsVideo}">
              <controls:BackdropImage Source="{Binding BackdropUrl}" />
-@@ -73,7 +378,7 @@
+@@ -73,7 +433,7 @@
                          IsHitTestVisible="False"
                          IsVisible="{Binding IsVideo}" />
  
@@ -1809,7 +1866,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          <Border Name="InputLayer"
                  Background="Transparent" />
  
-@@ -86,157 +391,424 @@
+@@ -86,203 +446,520 @@
  
          <!--  Controls overlay  -->
          <Panel Name="Overlay"
@@ -1939,13 +1996,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -                        Value="{Binding PositionSeconds}" />
 -                <Grid ColumnDefinitions="Auto,*,Auto">
 -                    <TextBlock Grid.Column="0"
--                               FontWeight="SemiBold"
--                               Text="{Binding PositionText}" />
--                    <TextBlock Grid.Column="1"
--                               HorizontalAlignment="Center"
--                               Classes="caption"
--                               Text="{Binding EndsAtText}" />
--                    <TextBlock Grid.Column="2"
 +            <!--  Volume popover  -->
 +            <Border Name="VolumePopover"
 +                    HorizontalAlignment="Right"
@@ -1979,44 +2029,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                               VerticalAlignment="Center"
 +                               FontSize="{DynamicResource FontSizeSm}"
                                 FontWeight="SemiBold"
--                               Text="{Binding DurationText}" />
--                </Grid>
--                <Grid Margin="0,8,0,0"
--                      ColumnDefinitions="*,Auto,*">
--                    <StackPanel Grid.Column="1"
--                                Orientation="Horizontal"
--                                Spacing="16">
--                        <Button Classes="icon player"
--                                Command="{Binding PreviousCommand}"
--                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
--                            <icons:FluentIcon Style="Filled"
--                                              Symbol="Previous" />
--                        </Button>
--                        <Button Classes="icon player"
--                                Command="{Binding SkipBackCommand}"
--                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipBack}">
--                            <icons:FluentIcon Symbol="SkipBack10" />
--                        </Button>
--                        <Button Name="PlayPauseButton"
--                                controls:PageView.IsInitialFocus="True"
--                                Classes="icon player large"
--                                Command="{Binding TogglePlayPauseCommand}"
--                                ToolTip.Tip="{x:Static strings:Strings.Player_Play}">
--                            <icons:FluentIcon Style="Filled"
--                                              Symbol="{Binding IsPlaying, Converter={x:Static conv:JellyfinConverters.PlayPauseIcon}}" />
--                        </Button>
--                        <Button Classes="icon player"
--                                Command="{Binding SkipForwardCommand}"
--                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipForward}">
--                            <icons:FluentIcon Symbol="SkipForward30" />
--                        </Button>
--                        <Button Classes="icon player"
--                                Command="{Binding NextCommand}"
--                                IsEnabled="{Binding Manager.HasNext}"
--                                ToolTip.Tip="{x:Static strings:Strings.Player_Next}">
--                            <icons:FluentIcon Style="Filled"
--                                              Symbol="Next" />
--                        </Button>
+-                               Text="{Binding PositionText}" />
 +                               Text="100%"
 +                               TextAlignment="Right" />
 +                </StackPanel>
@@ -2096,18 +2109,96 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                                   IsVisible="{Binding HasScrubChapter}"
 +                                   Text="{Binding ScrubChapterText}"
 +                                   TextTrimming="CharacterEllipsis" />
-                     </StackPanel>
--                    <StackPanel Grid.Column="2"
--                                HorizontalAlignment="Right"
++                    </StackPanel>
 +                </Border>
 +
 +                <!--  Chapters + Ends at  -->
 +                <Grid ColumnDefinitions="*,Auto">
-+                    <StackPanel Grid.Column="0"
-+                                VerticalAlignment="Center"
-+                                IsVisible="{Binding HasChapterLabel}"
-                                 Orientation="Horizontal"
-                                 Spacing="4">
++                    <Grid Grid.Column="0"
++                          Margin="0,0,12,0"
++                          HorizontalAlignment="Left"
++                          VerticalAlignment="Center"
++                          ColumnDefinitions="Auto,*,Auto"
++                          IsVisible="{Binding HasChapterLabel}">
++                        <Button Grid.Column="0"
++                                Classes="icon player chapter"
++                                Command="{Binding PreviousChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_PreviousChapter}">
++                            <Path Width="10"
++                                  Height="9"
++                                  Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
++                        <TextBlock Grid.Column="1"
++                                   Margin="4,0"
++                                   VerticalAlignment="Center"
++                                   Classes="caption"
++                                   Foreground="{DynamicResource OnImageBrush}"
++                                   Text="{Binding ChapterLabel}"
++                                   TextTrimming="CharacterEllipsis" />
++                        <Button Grid.Column="2"
++                                Classes="icon player chapter"
++                                Command="{Binding NextChapterCommand}"
++                                ToolTip.Tip="{x:Static strings:Strings.Player_NextChapter}">
++                            <Path Width="10"
++                                  Height="9"
++                                  Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
++                                  Fill="{DynamicResource OnImageBrush}"
++                                  Stretch="Uniform" />
++                        </Button>
++                    </Grid>
+                     <TextBlock Grid.Column="1"
+-                               HorizontalAlignment="Center"
++                               VerticalAlignment="Center"
+                                Classes="caption"
++                               IsVisible="{Binding EndsAtText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Text="{Binding EndsAtText}" />
+-                    <TextBlock Grid.Column="2"
+-                               FontWeight="SemiBold"
+-                               Text="{Binding DurationText}" />
+                 </Grid>
+-                <Grid Margin="0,8,0,0"
+-                      ColumnDefinitions="*,Auto,*">
+-                    <StackPanel Grid.Column="1"
+-                                Orientation="Horizontal"
+-                                Spacing="16">
+-                        <Button Classes="icon player"
+-                                Command="{Binding PreviousCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Previous}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="Previous" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding SkipBackCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipBack}">
+-                            <icons:FluentIcon Symbol="SkipBack10" />
+-                        </Button>
+-                        <Button Name="PlayPauseButton"
+-                                controls:PageView.IsInitialFocus="True"
+-                                Classes="icon player large"
+-                                Command="{Binding TogglePlayPauseCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Play}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="{Binding IsPlaying, Converter={x:Static conv:JellyfinConverters.PlayPauseIcon}}" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding SkipForwardCommand}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_SkipForward}">
+-                            <icons:FluentIcon Symbol="SkipForward30" />
+-                        </Button>
+-                        <Button Classes="icon player"
+-                                Command="{Binding NextCommand}"
+-                                IsEnabled="{Binding Manager.HasNext}"
+-                                ToolTip.Tip="{x:Static strings:Strings.Player_Next}">
+-                            <icons:FluentIcon Style="Filled"
+-                                              Symbol="Next" />
+-                        </Button>
+-                    </StackPanel>
+-                    <StackPanel Grid.Column="2"
+-                                HorizontalAlignment="Right"
+-                                Orientation="Horizontal"
+-                                Spacing="4">
 -                        <Button Classes="icon player"
 -                                Command="{Binding ShowMenuCommand}"
 -                                CommandParameter="{x:Static vm:PlayerViewModel+PlayerMenu.Audio}"
@@ -2128,15 +2219,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -                                IsVisible="{Binding IsVideo}"
 -                                ToolTip.Tip="{x:Static strings:Strings.Player_Quality}">
 -                            <icons:FluentIcon Symbol="HD" />
-+                        <Button Classes="icon player chapter"
-+                                Command="{Binding PreviousChapterCommand}"
-+                                ToolTip.Tip="{x:Static strings:Strings.Player_PreviousChapter}">
-+                            <Path Width="10"
-+                                  Height="9"
-+                                  Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
-+                                  Fill="{DynamicResource OnImageBrush}"
-+                                  Stretch="Uniform" />
-                         </Button>
+-                        </Button>
 -                        <Button Classes="icon player"
 -                                Command="{Binding ShowMenuCommand}"
 -                                CommandParameter="{x:Static vm:PlayerViewModel+PlayerMenu.Speed}"
@@ -2161,28 +2244,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -                                ToolTip.Tip="{x:Static strings:Strings.Player_FullScreen}">
 -                            <icons:FluentIcon Name="FullScreenIcon"
 -                                              Symbol="FullScreenMaximize" />
-+                        <TextBlock MaxWidth="280"
-+                                   VerticalAlignment="Center"
-+                                   Classes="caption"
-+                                   Foreground="{DynamicResource OnImageBrush}"
-+                                   Text="{Binding ChapterLabel}"
-+                                   TextTrimming="CharacterEllipsis" />
-+                        <Button Classes="icon player chapter"
-+                                Command="{Binding NextChapterCommand}"
-+                                ToolTip.Tip="{x:Static strings:Strings.Player_NextChapter}">
-+                            <Path Width="10"
-+                                  Height="9"
-+                                  Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
-+                                  Fill="{DynamicResource OnImageBrush}"
-+                                  Stretch="Uniform" />
-                         </Button>
-                     </StackPanel>
-+                    <TextBlock Grid.Column="1"
-+                               VerticalAlignment="Center"
-+                               Classes="caption"
-+                               IsVisible="{Binding EndsAtText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-+                               Text="{Binding EndsAtText}" />
-+                </Grid>
+-                        </Button>
+-                    </StackPanel>
 +
 +                <!--  Seek row  -->
 +                <Grid ColumnDefinitions="Auto,*,Auto"
@@ -2222,6 +2285,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
              </StackPanel>
          </Panel>
  
+-        <!--  Seek preview while the controls are hidden  -->
+-        <StackPanel Margin="48,0,48,40"
+-                    VerticalAlignment="Bottom"
+-                    IsHitTestVisible="False"
+-                    IsVisible="{Binding IsSeekPreviewVisible}"
+-                    Spacing="8">
+-            <ProgressBar Height="6"
 +        <!--  Left-side brightness swipe HUD  -->
 +        <Border Name="BrightnessHud"
 +                Margin="32,0,0,0"
@@ -2267,9 +2337,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            </StackPanel>
 +        </Border>
 +
-+        <!--  Double-tap seek feedback pills  -->
++        <!--  Double-tap seek feedback pills (YouTube / Netflix style: delta + target time, no duplicate bottom bar)  -->
 +        <Border Name="SeekLeftHud"
-+                Margin="56,0,0,0"
++                Margin="48,0,0,0"
 +                Padding="18,10"
 +                HorizontalAlignment="Left"
 +                VerticalAlignment="Center"
@@ -2277,26 +2347,35 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                Background="#CC1C2026"
 +                BorderBrush="#33FFFFFF"
 +                BorderThickness="1"
-+                CornerRadius="999"
++                CornerRadius="18"
 +                IsHitTestVisible="False"
 +                IsVisible="{Binding IsSeekLeftFeedbackVisible}">
-+            <StackPanel Orientation="Horizontal"
-+                        Spacing="8">
-+                <Path Width="14"
-+                      Height="12"
-+                      VerticalAlignment="Center"
-+                      Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
-+                      Fill="{DynamicResource OnImageBrush}"
-+                      Stretch="Uniform" />
-+                <TextBlock VerticalAlignment="Center"
-+                           FontSize="{DynamicResource FontSizeMd}"
-+                           FontWeight="Bold"
-+                           Foreground="{DynamicResource OnImageBrush}"
-+                           Text="{Binding SeekFeedbackText}" />
++            <StackPanel HorizontalAlignment="Center"
++                        Spacing="2">
++                <StackPanel HorizontalAlignment="Center"
++                            Orientation="Horizontal"
++                            Spacing="8">
++                    <Path Width="14"
++                          Height="12"
++                          VerticalAlignment="Center"
++                          Data="M8,0 L0,7 L8,14 Z M16,0 L8,7 L16,14 Z"
++                          Fill="{DynamicResource OnImageBrush}"
++                          Stretch="Uniform" />
++                    <TextBlock VerticalAlignment="Center"
++                               FontSize="{DynamicResource FontSizeMd}"
++                               FontWeight="Bold"
++                               Foreground="{DynamicResource OnImageBrush}"
++                               Text="{Binding SeekFeedbackText}" />
++                </StackPanel>
++                <TextBlock HorizontalAlignment="Center"
++                           FontSize="{DynamicResource FontSizeXs}"
++                           FontWeight="SemiBold"
++                           Foreground="{DynamicResource OnBackgroundDimBrush}"
++                           Text="{Binding PositionText}" />
 +            </StackPanel>
 +        </Border>
 +        <Border Name="SeekRightHud"
-+                Margin="0,0,56,0"
++                Margin="0,0,48,0"
 +                Padding="18,10"
 +                HorizontalAlignment="Right"
 +                VerticalAlignment="Center"
@@ -2304,22 +2383,31 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                Background="#CC1C2026"
 +                BorderBrush="#33FFFFFF"
 +                BorderThickness="1"
-+                CornerRadius="999"
++                CornerRadius="18"
 +                IsHitTestVisible="False"
 +                IsVisible="{Binding IsSeekRightFeedbackVisible}">
-+            <StackPanel Orientation="Horizontal"
-+                        Spacing="8">
-+                <TextBlock VerticalAlignment="Center"
-+                           FontSize="{DynamicResource FontSizeMd}"
-+                           FontWeight="Bold"
-+                           Foreground="{DynamicResource OnImageBrush}"
-+                           Text="{Binding SeekFeedbackText}" />
-+                <Path Width="14"
-+                      Height="12"
-+                      VerticalAlignment="Center"
-+                      Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
-+                      Fill="{DynamicResource OnImageBrush}"
-+                      Stretch="Uniform" />
++            <StackPanel HorizontalAlignment="Center"
++                        Spacing="2">
++                <StackPanel HorizontalAlignment="Center"
++                            Orientation="Horizontal"
++                            Spacing="8">
++                    <TextBlock VerticalAlignment="Center"
++                               FontSize="{DynamicResource FontSizeMd}"
++                               FontWeight="Bold"
++                               Foreground="{DynamicResource OnImageBrush}"
++                               Text="{Binding SeekFeedbackText}" />
++                    <Path Width="14"
++                          Height="12"
++                          VerticalAlignment="Center"
++                          Data="M0,0 L8,7 L0,14 Z M8,0 L16,7 L8,14 Z"
++                          Fill="{DynamicResource OnImageBrush}"
++                          Stretch="Uniform" />
++                </StackPanel>
++                <TextBlock HorizontalAlignment="Center"
++                           FontSize="{DynamicResource FontSizeXs}"
++                           FontWeight="SemiBold"
++                           Foreground="{DynamicResource OnBackgroundDimBrush}"
++                           Text="{Binding PositionText}" />
 +            </StackPanel>
 +        </Border>
 +
@@ -2341,20 +2429,45 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                       Text="{Binding HudStatusText}" />
 +        </Border>
 +
-         <!--  Seek preview while the controls are hidden  -->
--        <StackPanel Margin="48,0,48,40"
-+        <StackPanel Name="SeekPreviewBar"
-                     VerticalAlignment="Bottom"
-                     IsHitTestVisible="False"
-                     IsVisible="{Binding IsSeekPreviewVisible}"
-@@ -252,37 +824,55 @@
-                            Text="{Binding PositionText}" />
-                 <TextBlock Grid.Column="2"
-                            FontWeight="SemiBold"
++        <!--  Seek preview while the controls are hidden (aligned identically with TransportArea's seek row)  -->
++        <Grid Name="SeekPreviewBar"
++              MinHeight="36"
++              VerticalAlignment="Bottom"
++              ColumnDefinitions="Auto,*,Auto"
++              IsHitTestVisible="False"
++              IsVisible="{Binding IsSeekPreviewVisible}">
++            <TextBlock Grid.Column="0"
++                       MinWidth="50"
++                       Margin="0,0,10,0"
++                       VerticalAlignment="Center"
++                       FontSize="{DynamicResource FontSizeSm}"
++                       FontWeight="SemiBold"
++                       Text="{Binding PositionText}"
++                       TextAlignment="Right" />
++            <ProgressBar Grid.Column="1"
++                         Height="6"
++                         VerticalAlignment="Center"
+                          Classes="seek"
+                          Maximum="{Binding DurationSeconds}"
+                          Minimum="0"
+                          Value="{Binding PositionSeconds}" />
+-            <Grid ColumnDefinitions="Auto,*,Auto">
+-                <TextBlock Grid.Column="0"
+-                           FontWeight="SemiBold"
+-                           Text="{Binding PositionText}" />
+-                <TextBlock Grid.Column="2"
+-                           FontWeight="SemiBold"
 -                           Text="{Binding DurationText}" />
-+                           Text="{Binding DurationOrRemainingText}" />
-             </Grid>
-         </StackPanel>
+-            </Grid>
+-        </StackPanel>
++            <TextBlock Grid.Column="2"
++                       MinWidth="56"
++                       Margin="12,0,6,0"
++                       VerticalAlignment="Center"
++                       FontSize="{DynamicResource FontSizeSm}"
++                       FontWeight="SemiBold"
++                       Text="{Binding DurationOrRemainingText}" />
++        </Grid>
  
 -        <!--  Skip intro / credits  -->
 +        <!--  Skip intro / recap / commercial / credits (when no next episode)  -->
@@ -2415,7 +2528,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  <SelectableTextBlock Classes="mono"
                                       FontSize="{DynamicResource FontSizeSm}"
                                       IsVisible="{Binding IsInfoOpen}"
-@@ -317,42 +907,142 @@
+@@ -317,42 +994,149 @@
              </DockPanel>
          </Border>
  
@@ -2459,30 +2572,37 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                <Button Name="NextUpPlayButton"
 +                        Classes="nextup-primary"
 +                        Command="{Binding PlayNextNowCommand}">
-+                    <StackPanel Spacing="6">
-+                        <Border Name="NextUpImage"
-+                                ClipToBounds="True"
-+                                CornerRadius="{DynamicResource RadiusDefault}"
-+                                IsVisible="{Binding NextUpShowsImage}">
-+                            <Panel>
-+                                <controls:BlurHashImage Hash="{Binding NextUpImageBlurHash}" />
-+                                <Image asyncImageLoader:ImageLoader.Source="{Binding NextUpImageUrl}"
-+                                       Stretch="UniformToFill" />
-+                            </Panel>
-+                        </Border>
-+                        <TextBlock FontSize="{DynamicResource FontSizeMd}"
-+                                   FontWeight="SemiBold"
-+                                   Foreground="{DynamicResource OnImageBrush}"
-+                                   MaxLines="1"
-+                                   Text="{Binding NextUpTitle}"
-+                                   TextTrimming="CharacterEllipsis" />
-+                        <TextBlock Name="NextUpSubtitle"
-+                                   Classes="caption"
-+                                   Text="{Binding NextUpSubtitle}"
-+                                   TextTrimming="CharacterEllipsis"
-+                                   TextWrapping="Wrap" />
-+                        <Border Margin="0,4,0,0"
-+                                Padding="14,10"
++                    <StackPanel Spacing="8">
++                        <Grid ColumnDefinitions="Auto,*">
++                            <Border Name="NextUpImage"
++                                    Grid.Column="0"
++                                    Margin="0,0,10,0"
++                                    ClipToBounds="True"
++                                    CornerRadius="{DynamicResource RadiusDefault}"
++                                    IsVisible="{Binding NextUpShowsImage}">
++                                <Panel>
++                                    <controls:BlurHashImage Hash="{Binding NextUpImageBlurHash}" />
++                                    <Image asyncImageLoader:ImageLoader.Source="{Binding NextUpImageUrl}"
++                                           Stretch="UniformToFill" />
++                                </Panel>
++                            </Border>
++                            <StackPanel Grid.Column="1"
++                                        VerticalAlignment="Center"
++                                        Spacing="2">
++                                <TextBlock FontSize="{DynamicResource FontSizeMd}"
++                                           FontWeight="SemiBold"
++                                           Foreground="{DynamicResource OnImageBrush}"
++                                           MaxLines="1"
++                                           Text="{Binding NextUpTitle}"
++                                           TextTrimming="CharacterEllipsis" />
++                                <TextBlock Name="NextUpSubtitle"
++                                           Classes="caption"
++                                           Text="{Binding NextUpSubtitle}"
++                                           TextTrimming="CharacterEllipsis"
++                                           TextWrapping="Wrap" />
++                            </StackPanel>
++                        </Grid>
++                        <Border Padding="14,10"
 +                                Background="{DynamicResource AccentBrush}"
 +                                CornerRadius="{DynamicResource RadiusDefault}">
 +                            <StackPanel HorizontalAlignment="Center"
@@ -2589,7 +2709,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +1051,7 @@
+@@ -361,6 +1145,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
@@ -2599,7 +2719,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
              <StackPanel Spacing="16">
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- ./src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 12:27:16.278470964 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 12:50:56.558113486 +1100
 @@ -1,6 +1,8 @@
  using System.ComponentModel;
 +using System.Globalization;
@@ -2617,7 +2737,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  using Jellyfin.Mvvm.Strings;
  using Jellyfin.Mvvm.ViewModels;
  using Microsoft.Extensions.DependencyInjection;
-@@ -22,9 +25,23 @@
+@@ -22,9 +25,25 @@
  /// </summary>
  public partial class PlayerView : PageView
  {
@@ -2625,8 +2745,9 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private const double EdgeGestureMargin = 24;
 +    private const double BrightnessZoneFraction = 0.38;
 +    private const double BrightnessTrackHeight = 110;
-+    private const double DoubleTapWindowMs = 300;
-+    private const double DoubleTapMaxDistance = 72;
++    private const double DoubleTapWindowMs = 260;
++    private const double SeekChainWindowMs = 700;
++    private const double DoubleTapMaxDistance = 84;
 +
      private static Cursor? _hiddenCursor;
      private readonly IVideoViewFactory _videoViewFactory;
@@ -2637,11 +2758,12 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private readonly IDeviceInfo _deviceInfo;
 +    private readonly DispatcherTimer _brightnessFadeTimer;
 +    private readonly DispatcherTimer _brightnessHideTimer;
++    private readonly DispatcherTimer _singleTapTimer;
 +
      private PlayerViewModel? _viewModel;
      private IMediaPlayer? _attachedPlayer;
      private PlaybackManager? _subscribedManager;
-@@ -32,6 +49,19 @@
+@@ -32,6 +51,20 @@
      private MainView? _transparentShell;
      private IBrush? _shellBackground;
      private bool? _pausedBeforeClick;
@@ -2654,14 +2776,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +    private bool _canStartBrightness;
 +    private bool _isBrightnessDragging;
 +    private bool _touchMovedBeyondSlop;
++    private bool _isSecondTapDown;
 +    private float _brightnessStart;
-+    private DateTime _lastTouchTapTime;
-+    private Point _lastTouchTapPos;
-+    private bool _overlayWasVisibleBeforeTap;
++    private Point _pendingTapPos;
++    private DateTime _seekChainUntil;
++    private bool? _seekChainForward;
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerView"/> class.
-@@ -41,16 +71,49 @@
+@@ -41,16 +74,56 @@
          InitializeComponent();
          _videoViewFactory = App.Services.GetRequiredService<IVideoViewFactory>();
          _fullScreenService = App.Services.GetRequiredService<IFullScreenService>();
@@ -2672,6 +2795,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
 +        _brightnessFadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
 +        _brightnessHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
++        _singleTapTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DoubleTapWindowMs) };
++
++        _singleTapTimer.Tick += (_, _) =>
++        {
++            _singleTapTimer.Stop();
++            CommitSingleTouchTap();
++        };
 +
 +        _brightnessFadeTimer.Tick += (_, _) =>
 +        {
@@ -2712,7 +2842,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          SeekSlider.AddHandler(PointerPressedEvent, (_, _) => _viewModel?.BeginSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerReleasedEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerCaptureLostEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Bubble, handledEventsToo: true);
-@@ -71,6 +134,7 @@
+@@ -71,6 +144,7 @@
          if (_viewModel is not null)
          {
              _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -2720,7 +2850,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          }
  
          UpdateCursor();
-@@ -87,8 +151,14 @@
+@@ -87,8 +161,14 @@
          base.OnAttachedToVisualTree(e);
          SubscribeManager();
          UpdateTransparency();
@@ -2736,12 +2866,13 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
  
          try
          {
-@@ -106,19 +176,43 @@
+@@ -106,19 +186,45 @@
      protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
      {
          // The manager is a singleton, a subscription left behind would keep this page alive.
 +        _brightnessFadeTimer.Stop();
 +        _brightnessHideTimer.Stop();
++        _singleTapTimer.Stop();
 +        _brightnessService.Reset();
          UnsubscribeManager();
          AttachPlayer(null);
@@ -2772,7 +2903,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 -        base.OnDetachedFromVisualTree(e);
 +    private void OnSeekSliderMoved(object? sender, PointerEventArgs e)
 +    {
-+        if (_viewModel is null || SeekSlider.Bounds.Width <= 0)
++        // Hover chapter previews are for mouse pointers; on touch, PointerExited never fires so it would stick.
++        if (e.Pointer.Type != PointerType.Mouse || _viewModel is null || SeekSlider.Bounds.Width <= 0)
 +        {
 +            return;
 +        }
@@ -2784,7 +2916,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      }
  
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-@@ -130,6 +224,7 @@
+@@ -130,6 +236,7 @@
                  if (_subscribedManager is not null)
                  {
                      AttachPlayer(_subscribedManager.Player);
@@ -2792,7 +2924,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
                  }
              });
          }
-@@ -159,11 +254,19 @@
+@@ -159,11 +266,23 @@
      private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
      {
          if (e.PropertyName is nameof(PlayerViewModel.IsVideo) or nameof(PlayerViewModel.IsOverlayVisible) or nameof(PlayerViewModel.IsMenuOpen)
@@ -2803,17 +2935,21 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
              UpdateCursor();
          }
  
-+        UpdateScreenAwake();
++        if (e.PropertyName is nameof(PlayerViewModel.IsVideo) or nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.IsBuffering))
++        {
++            UpdateScreenAwake();
++        }
 +
 +        if (e.PropertyName == nameof(PlayerViewModel.IsOverlayVisible))
 +        {
 +            UpdateOverlayState();
 +        }
 +
++        var useDirectionalFocus = _deviceInfo.FormFactor != DeviceFormFactor.Mobile;
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,9 +274,24 @@
+@@ -171,26 +290,49 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -2827,19 +2963,35 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +                // had focus and the system bars ignored the earlier hide.
 +                EnterImmersiveForVideo();
                  break;
-             case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
+-            case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
 -                Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
++            case nameof(PlayerViewModel.IsNextUpVisible) when useDirectionalFocus && _viewModel?.IsNextUpVisible == true:
 +                Dispatcher.UIThread.Post(() => NextUpPlayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-+                break;
-+            case nameof(PlayerViewModel.IsFinishedVisible) when _viewModel?.IsFinishedVisible == true:
+                 break;
+-            case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
++            case nameof(PlayerViewModel.IsFinishedVisible) when useDirectionalFocus && _viewModel?.IsFinishedVisible == true:
 +                Dispatcher.UIThread.Post(() => ReplayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
 +                break;
-+            case nameof(PlayerViewModel.IsInterruptedVisible) when _viewModel?.IsInterruptedVisible == true:
++            case nameof(PlayerViewModel.IsInterruptedVisible) when useDirectionalFocus && _viewModel?.IsInterruptedVisible == true:
 +                Dispatcher.UIThread.Post(() => RetryButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-                 break;
-             case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
++                break;
++            case nameof(PlayerViewModel.HasPlaybackError) when useDirectionalFocus && _viewModel?.HasPlaybackError == true:
                  Dispatcher.UIThread.Post(() => ErrorCloseButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-@@ -191,6 +309,14 @@
+                 break;
+-            case nameof(PlayerViewModel.IsSkipSegmentVisible) when _viewModel is { IsSkipSegmentVisible: true, IsOverlayVisible: false }:
++            case nameof(PlayerViewModel.IsSkipSegmentVisible) when useDirectionalFocus && _viewModel is { IsSkipSegmentVisible: true, IsOverlayVisible: false }:
+                 Dispatcher.UIThread.Post(() => SkipSegmentButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
+                 break;
+-            case nameof(PlayerViewModel.IsMenuOpen) when _viewModel?.IsMenuOpen == true:
++            case nameof(PlayerViewModel.IsMenuOpen) when useDirectionalFocus && _viewModel?.IsMenuOpen == true:
+                 Dispatcher.UIThread.Post(FocusMenu, DispatcherPriority.Background);
+                 break;
+-            case nameof(PlayerViewModel.IsMenuOpen):
+-            case nameof(PlayerViewModel.IsOverlayVisible) when _viewModel?.IsOverlayVisible == true:
++            case nameof(PlayerViewModel.IsMenuOpen) when useDirectionalFocus:
++            case nameof(PlayerViewModel.IsOverlayVisible) when useDirectionalFocus && _viewModel?.IsOverlayVisible == true:
+                 Dispatcher.UIThread.Post(EnsureControlsFocused, DispatcherPriority.Background);
+                 break;
          }
      }
  
@@ -2854,7 +3006,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void AttachPlayer(IMediaPlayer? player)
      {
          if (ReferenceEquals(player, _attachedPlayer))
-@@ -217,8 +343,26 @@
+@@ -217,8 +359,26 @@
      }
  
      /// <summary>
@@ -2882,7 +3034,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -252,10 +396,19 @@
+@@ -252,10 +412,19 @@
      /// </summary>
      private void UpdateCursor()
      {
@@ -2903,7 +3055,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
      private void FocusMenu()
      {
          var first = MenuItems.GetVisualDescendants().OfType<Button>().FirstOrDefault();
-@@ -271,15 +424,320 @@
+@@ -271,15 +440,348 @@
          }
      }
  
@@ -3036,6 +3188,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        _isBrightnessDragging = false;
 +        _touchMovedBeyondSlop = false;
 +
++        // If a second finger-down lands within the double-tap window, cancel the pending single-tap timer
++        // immediately so the overlay cannot fire while the user's finger is still touching down.
++        if (_singleTapTimer.IsEnabled && width > 0
++            && double.Hypot(pos.X - _pendingTapPos.X, pos.Y - _pendingTapPos.Y) <= DoubleTapMaxDistance)
++        {
++            _singleTapTimer.Stop();
++            _isSecondTapDown = true;
++        }
++        else
++        {
++            _isSecondTapDown = false;
++        }
++
 +        var inLeftZone = width > 0
 +            && height > 0
 +            && pos.X >= EdgeGestureMargin
@@ -3067,6 +3232,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +            _touchMovedBeyondSlop = true;
 +            if (_canStartBrightness && Math.Abs(dy) > Math.Abs(dx) * 1.4)
 +            {
++                _singleTapTimer.Stop();
 +                _isBrightnessDragging = true;
 +                _brightnessStart = _brightnessService.GetBrightness();
 +                e.Pointer.Capture(InputLayer);
@@ -3138,60 +3304,77 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +
 +        if (vm.IsVolumeOpen)
 +        {
++            _singleTapTimer.Stop();
 +            vm.IsVolumeOpen = false;
-+            _lastTouchTapTime = default;
 +            return;
 +        }
 +
 +        if (vm.IsMenuOpen)
 +        {
++            _singleTapTimer.Stop();
 +            vm.CloseMenuCommand.Execute(null);
-+            _lastTouchTapTime = default;
 +            return;
 +        }
 +
 +        var now = DateTime.UtcNow;
 +        var width = Bounds.Width;
-+        var distance = double.Hypot(pos.X - _lastTouchTapPos.X, pos.Y - _lastTouchTapPos.Y);
-+        var isDoubleTap = width > 0
-+            && (now - _lastTouchTapTime).TotalMilliseconds <= DoubleTapWindowMs
-+            && distance <= DoubleTapMaxDistance;
 +
-+        if (isDoubleTap)
++        // Consecutive taps on the same side during an active double-tap seek chain immediately without waiting.
++        if (width > 0 && now <= _seekChainUntil && _seekChainForward is { } chainForward)
++        {
++            var sameSide = chainForward ? pos.X > width * 2 / 3 : pos.X < width / 3;
++            if (sameSide)
++            {
++                _singleTapTimer.Stop();
++                vm.PreviewSeek(forward: chainForward);
++                _seekChainUntil = now.AddMilliseconds(SeekChainWindowMs);
++                return;
++            }
++        }
++
++        // Second tap cancels the single-tap overlay toggle (caught on PointerPressed) so the overlay never flashes.
++        var isDoubleTap = _isSecondTapDown;
++        _isSecondTapDown = false;
++        if (isDoubleTap && width > 0)
 +        {
 +            if (pos.X < width / 3)
 +            {
-+                if (!_overlayWasVisibleBeforeTap)
-+                {
-+                    vm.IsOverlayVisible = false;
-+                }
-+
 +                vm.PreviewSeek(forward: false);
-+                _lastTouchTapTime = now;
-+                _lastTouchTapPos = pos;
++                _seekChainForward = false;
++                _seekChainUntil = now.AddMilliseconds(SeekChainWindowMs);
 +                return;
 +            }
 +
 +            if (pos.X > width * 2 / 3)
 +            {
-+                if (!_overlayWasVisibleBeforeTap)
-+                {
-+                    vm.IsOverlayVisible = false;
-+                }
-+
 +                vm.PreviewSeek(forward: true);
-+                _lastTouchTapTime = now;
-+                _lastTouchTapPos = pos;
++                _seekChainForward = true;
++                _seekChainUntil = now.AddMilliseconds(SeekChainWindowMs);
 +                return;
 +            }
 +
 +            // Center double-tap on phones toggles playback instead of kicking the phone out of landscape fullscreen.
++            _seekChainForward = null;
++            _seekChainUntil = default;
 +            vm.TogglePlayPauseCommand.Execute(null);
-+            _lastTouchTapTime = default;
 +            return;
 +        }
 +
-+        _overlayWasVisibleBeforeTap = vm.IsOverlayVisible;
++        _seekChainForward = null;
++        _seekChainUntil = default;
++        _pendingTapPos = pos;
++        _singleTapTimer.Stop();
++        _singleTapTimer.Start();
++    }
++
++    private void CommitSingleTouchTap()
++    {
++        var vm = _viewModel;
++        if (vm is null || vm.IsFinishedVisible || vm.IsInterruptedVisible)
++        {
++            return;
++        }
++
 +        if (vm.IsOverlayVisible)
 +        {
 +            vm.IsOverlayVisible = false;
@@ -3200,9 +3383,6 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
 +        {
 +            vm.ReportActivity();
 +        }
-+
-+        _lastTouchTapTime = now;
-+        _lastTouchTapPos = pos;
 +    }
 +
      private void OnInputTapped(object? sender, TappedEventArgs e)
@@ -3226,7 +3406,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          {
              _viewModel.CloseMenuCommand.Execute(null);
          }
-@@ -300,17 +758,16 @@
+@@ -300,17 +802,16 @@
  
      private void OnInputDoubleTapped(object? sender, TappedEventArgs e)
      {
@@ -3253,7 +3433,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          }
  
          _pausedBeforeClick = null;
-@@ -344,6 +801,23 @@
+@@ -344,6 +845,23 @@
              return;
          }
  
@@ -3277,7 +3457,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -369,7 +843,8 @@
+@@ -369,17 +887,18 @@
          }
  
          // When the controls are hidden the remote controls playback directly, like the Android TV client.
@@ -3287,7 +3467,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia/Views/PlayerView.ax
          if (controlsHidden)
          {
              switch (e.Key)
-@@ -418,7 +893,5 @@
+             {
+                 case Key.Left:
+-                    vm.PreviewSeek(forward: false);
++                    vm.PreviewSeek(forward: false, showBottomBar: true);
+                     e.Handled = true;
+                     return;
+                 case Key.Right:
+-                    vm.PreviewSeek(forward: true);
++                    vm.PreviewSeek(forward: true, showBottomBar: true);
+                     e.Handled = true;
+                     return;
+                 case Key.Space:
+@@ -418,7 +937,5 @@
  
              e.Handled = true;
          }
@@ -4252,8 +4444,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidScre
 +}
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs
 --- ./src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	2026-12-16 12:22:02.280445731 +1100
-@@ -0,0 +1,136 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs	2026-12-16 12:50:56.569113436 +1100
+@@ -0,0 +1,139 @@
 +using Android.App;
 +using Android.Content;
 +using Android.Media;
@@ -4332,7 +4524,10 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Avalonia.Android/AndroidSyst
 +                manager.AdjustStreamVolume(global::Android.Media.Stream.Music, Adjust.Unmute, 0);
 +            }
 +
-+            manager.SetStreamVolume(global::Android.Media.Stream.Music, target, 0);
++            if (manager.GetStreamVolume(global::Android.Media.Stream.Music) != target)
++            {
++                manager.SetStreamVolume(global::Android.Media.Stream.Music, target, 0);
++            }
 +        }
 +        catch (global::Java.Lang.SecurityException)
 +        {
@@ -6265,7 +6460,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/MainViewMode
          if (CurrentPage is not SearchViewModel)
 diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- ./src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 12:23:51.322765815 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 12:48:42.110697453 +1100
 @@ -1,5 +1,6 @@
  using System.ComponentModel;
  using System.Globalization;
@@ -6273,7 +6468,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  using CommunityToolkit.Mvvm.ComponentModel;
  using CommunityToolkit.Mvvm.Input;
  using Jellyfin.Mvvm.Models;
-@@ -16,21 +17,121 @@
+@@ -16,21 +17,122 @@
  public sealed partial class PlayerViewModel : BaseViewModel, IBackHandler, IDisposable
  {
      private static readonly TimeSpan _overlayTimeout = TimeSpan.FromSeconds(5);
@@ -6289,6 +6484,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private readonly Timer _overlayTimer;
 +    private readonly Timer _seekFeedbackTimer;
 +    private readonly Timer _statusHudTimer;
++    private readonly Timer _pendingSeekTimer;
      private Timer? _nextUpTimer;
      private DateTime _lastActivity = DateTime.UtcNow;
      private bool _isClosing;
@@ -6395,7 +6591,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -76,9 +177,48 @@
+@@ -76,9 +178,48 @@
      private string _durationText = "0:00";
  
      [ObservableProperty]
@@ -6444,7 +6640,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private bool _isSkipSegmentVisible;
  
      [ObservableProperty]
-@@ -88,6 +228,9 @@
+@@ -88,6 +229,9 @@
      private bool _isNextUpVisible;
  
      [ObservableProperty]
@@ -6454,7 +6650,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private string? _nextUpTitle;
  
      [ObservableProperty]
-@@ -103,9 +246,21 @@
+@@ -103,9 +247,21 @@
      private string? _nextUpCountdownText;
  
      [ObservableProperty]
@@ -6476,24 +6672,26 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private string? _playbackInfoText;
  
      [ObservableProperty]
-@@ -124,8 +279,16 @@
+@@ -124,8 +280,18 @@
      private ZoomMode _zoomMode;
  
      private int _nextUpRemaining;
 +    private bool _nextUpFromSegment;
 +    private MediaSegmentDto? _dismissedNextUpSegment;
      private bool _isSeeking;
++    private bool _hasPendingStepSeek;
 +    private double _seekOriginSeconds;
      private DateTime _seekPreviewUntil;
 +    private DateTime _seekSettleUntil;
 +    private double _seekTarget;
 +    private int _seekAccumulatedSeconds;
 +    private bool? _seekAccumulatedForward;
-+    private DateTime _seekFeedbackUntil;
++    private long _seekFeedbackClearAtTick;
++    private long _statusHudClearAtTick;
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerViewModel"/> class.
-@@ -136,26 +299,38 @@
+@@ -136,26 +302,39 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="imageUrlService">The image url service.</param>
      /// <param name="backdropService">The backdrop service.</param>
@@ -6530,10 +6728,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          _overlayTimer = new Timer(_ => ApplicationService.Post(CheckOverlayTimeout), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +        _seekFeedbackTimer = new Timer(_ => ApplicationService.Post(ClearSeekFeedback), null, Timeout.Infinite, Timeout.Infinite);
 +        _statusHudTimer = new Timer(_ => ApplicationService.Post(ClearStatusHud), null, Timeout.Infinite, Timeout.Infinite);
++        _pendingSeekTimer = new Timer(_ => ApplicationService.Post(CommitPendingStepSeek), null, Timeout.Infinite, Timeout.Infinite);
  
          SpeedOptions = _speeds.Select(s => new TrackOption(string.Create(CultureInfo.CurrentCulture, $"{s:0.##}x"), (int)(s * 100), Math.Abs(s - 1f) < 0.01)).ToList();
      }
-@@ -250,9 +425,30 @@
+@@ -250,9 +429,30 @@
      /// </summary>
      public bool HasPlaybackError => !string.IsNullOrEmpty(Manager.ErrorMessage);
  
@@ -6564,7 +6763,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (IsMenuOpen)
          {
              OpenMenu = PlayerMenu.None;
-@@ -285,11 +481,24 @@
+@@ -285,23 +485,60 @@
      }
  
      /// <summary>
@@ -6578,47 +6777,67 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +    }
 +
 +    /// <summary>
-+    /// Seek while the controls are hidden, showing a brief progress indicator and directional seek counter.
++    /// Seek via double-tap or remote keys, chaining rapid skips smoothly and showing a directional seek pill.
      /// </summary>
      /// <param name="forward">Whether to seek forward.</param>
-     public void PreviewSeek(bool forward)
+-    public void PreviewSeek(bool forward)
++    /// <param name="showBottomBar">Whether to also show the bottom preview bar (used for TV remotes, off for phone touch).</param>
++    public void PreviewSeek(bool forward, bool showBottomBar = false)
      {
+-        if (forward)
 +        var step = forward
 +            ? _preferencesService.Playback.SkipForwardSeconds
 +            : _preferencesService.Playback.SkipBackSeconds;
 +
-         if (forward)
-         {
-             Manager.SkipForward();
-@@ -302,6 +511,25 @@
-         PositionSeconds = Manager.Position.TotalSeconds;
-         _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
-         IsSeekPreviewVisible = true;
++        SeekByStep(forward);
 +
-+        var now = DateTime.UtcNow;
-+        if (now <= _seekFeedbackUntil && _seekAccumulatedForward == forward)
++        if (IsOverlayVisible || !showBottomBar)
 +        {
-+            _seekAccumulatedSeconds += step;
++            IsSeekPreviewVisible = false;
++            if (IsOverlayVisible)
++            {
++                NotifyInteraction();
++            }
 +        }
 +        else
-+        {
-+            _seekAccumulatedSeconds = step;
-+            _seekAccumulatedForward = forward;
+         {
+-            Manager.SkipForward();
++            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
++            IsSeekPreviewVisible = true;
 +        }
 +
-+        _seekFeedbackUntil = now.AddMilliseconds(900);
++        var nowTick = Environment.TickCount64;
++        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
++        {
++            _seekAccumulatedSeconds += step;
+         }
+         else
+         {
+-            Manager.SkipBack();
++            _seekAccumulatedSeconds = step;
++            _seekAccumulatedForward = forward;
+         }
+ 
+-        PositionSeconds = Manager.Position.TotalSeconds;
+-        _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
+-        IsSeekPreviewVisible = true;
++        // Give the monotonic timer a 100 ms cushion past the cutoff so it never loses a race and sticks.
++        _seekFeedbackClearAtTick = nowTick + 850;
 +        SeekFeedbackText = forward
 +            ? string.Create(CultureInfo.CurrentCulture, $"+{_seekAccumulatedSeconds}s")
 +            : string.Create(CultureInfo.CurrentCulture, $"-{_seekAccumulatedSeconds}s");
 +        IsSeekRightFeedbackVisible = forward;
 +        IsSeekLeftFeedbackVisible = !forward;
-+        _seekFeedbackTimer.Change(900, Timeout.Infinite);
++        _seekFeedbackTimer.Change(950, Timeout.Infinite);
      }
  
      /// <summary>
-@@ -310,7 +538,12 @@
+@@ -309,8 +546,15 @@
+     /// </summary>
      public void BeginSeek()
      {
++        _hasPendingStepSeek = false;
++        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
          _isSeeking = true;
 -        ReportActivity();
 +        _seekOriginSeconds = PositionSeconds;
@@ -6630,7 +6849,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <summary>
-@@ -318,7 +551,16 @@
+@@ -318,7 +562,17 @@
      /// </summary>
      public void EndSeek()
      {
@@ -6642,17 +6861,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
          _isSeeking = false;
 +        IsScrubbing = false;
++        ChapterHint = null;
 +        _seekTarget = PositionSeconds;
 +        _seekSettleUntil = DateTime.UtcNow.AddSeconds(5);
          Manager.Seek(TimeSpan.FromSeconds(PositionSeconds));
      }
  
-@@ -326,10 +568,16 @@
+@@ -326,10 +580,17 @@
      public void Dispose()
      {
          _overlayTimer.Dispose();
 +        _seekFeedbackTimer.Dispose();
 +        _statusHudTimer.Dispose();
++        _pendingSeekTimer.Dispose();
          _nextUpTimer?.Dispose();
          Manager.PropertyChanged -= OnManagerPropertyChanged;
          Manager.NextUpRequested -= OnNextUpRequested;
@@ -6664,13 +6885,19 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      /// <inheritdoc />
-@@ -351,10 +599,19 @@
+@@ -351,10 +612,25 @@
          {
              IsSeekPreviewVisible = false;
          }
 +        else
 +        {
 +            IsVolumeOpen = false;
++            ChapterHint = null;
++            if (_isSeeking)
++            {
++                _isSeeking = false;
++                IsScrubbing = false;
++            }
 +        }
      }
  
@@ -6684,7 +6911,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OnPropertyChanged(nameof(IsMenuOpen));
          OnPropertyChanged(nameof(MenuOptions));
          OnPropertyChanged(nameof(MenuTitle));
-@@ -365,20 +622,63 @@
+@@ -365,20 +641,63 @@
          }
      }
  
@@ -6748,7 +6975,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      }
  
      private void UpdateEndsAt()
-@@ -387,6 +687,59 @@
+@@ -387,6 +706,70 @@
          EndsAtText = DurationSeconds > 0 ? Formatting.FormatEndsAt(remaining.Ticks, DateTime.Now) : null;
      }
  
@@ -6784,31 +7011,42 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private void ClearSeekFeedback()
 +    {
-+        if (DateTime.UtcNow >= _seekFeedbackUntil)
++        if (Environment.TickCount64 >= _seekFeedbackClearAtTick)
 +        {
-+            IsSeekLeftFeedbackVisible = false;
-+            IsSeekRightFeedbackVisible = false;
-+            _seekAccumulatedSeconds = 0;
-+            _seekAccumulatedForward = null;
++            ResetSeekFeedback();
 +        }
++    }
++
++    private void ResetSeekFeedback()
++    {
++        IsSeekLeftFeedbackVisible = false;
++        IsSeekRightFeedbackVisible = false;
++        _seekAccumulatedSeconds = 0;
++        _seekAccumulatedForward = null;
++        _seekFeedbackClearAtTick = 0;
 +    }
 +
 +    private void ShowStatusHud(string text)
 +    {
 +        HudStatusText = text;
 +        IsHudStatusVisible = true;
-+        _statusHudTimer.Change(1200, Timeout.Infinite);
++        _statusHudClearAtTick = Environment.TickCount64 + 1150;
++        _statusHudTimer.Change(1250, Timeout.Infinite);
 +    }
 +
 +    private void ClearStatusHud()
 +    {
-+        IsHudStatusVisible = false;
++        if (Environment.TickCount64 >= _statusHudClearAtTick)
++        {
++            IsHudStatusVisible = false;
++            _statusHudClearAtTick = 0;
++        }
 +    }
 +
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
      {
          switch (e.PropertyName)
-@@ -397,14 +750,12 @@
+@@ -397,14 +780,12 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -6826,7 +7064,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  {
                      PositionSeconds = Manager.Position.TotalSeconds;
                  }
-@@ -412,6 +763,7 @@
+@@ -412,6 +793,7 @@
                  break;
              case nameof(PlaybackManager.Duration):
                  DurationSeconds = Manager.Duration.TotalSeconds;
@@ -6834,11 +7072,18 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
              case nameof(PlaybackManager.AudioStreams) or nameof(PlaybackManager.AudioStreamIndex):
                  UpdateAudioOptions();
-@@ -438,7 +790,11 @@
+@@ -438,7 +820,18 @@
      private void UpdateItem()
      {
          var item = Manager.CurrentItem;
 -        IsNextUpVisible = false;
++        _hasPendingStepSeek = false;
++        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
++        _seekSettleUntil = default;
++        _isSeeking = false;
++        IsScrubbing = false;
++        ChapterHint = null;
++        ResetSeekFeedback();
 +        HideNextUp();
 +        _dismissedNextUpSegment = null;
 +        IsFinishedVisible = false;
@@ -6847,7 +7092,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          if (item is null)
          {
              return;
-@@ -464,9 +820,45 @@
+@@ -464,9 +857,45 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -6855,8 +7100,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        CurrentItemId = item.Id ?? Guid.Empty;
 +        _ = LoadItemDetailsAsync(item);
 +        ReportActivity();  // show the controls briefly when a new item starts
-+    }
-+
+     }
+ 
 +    private async Task LoadItemDetailsAsync(BaseItemDto item)
 +    {
 +        try
@@ -6886,15 +7131,15 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +                .OrderBy(c => c.StartSeconds)
 +                .ToList()
 +            : [];
-     }
- 
++    }
++
 +    private static int ReadInt(JsonElement element, string name)
 +        => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var result) ? result : 0;
 +
      private void UpdateAudioOptions()
      {
          AudioOptions = Manager.AudioStreams
-@@ -513,7 +905,20 @@
+@@ -513,7 +942,20 @@
      private void UpdateSegment()
      {
          var segment = Manager.CurrentSegment;
@@ -6916,7 +7161,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          SkipSegmentText = segment?.Type switch
          {
              MediaSegmentDto_Type.Intro => Strings.Strings.Player_SkipIntro,
-@@ -523,8 +928,32 @@
+@@ -523,8 +965,32 @@
              MediaSegmentDto_Type.Commercial => Strings.Strings.Player_SkipCommercial,
              _ => Strings.Strings.Player_SkipSegment
          };
@@ -6949,7 +7194,24 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdatePlaybackInfo()
      {
          var source = Manager.CurrentMediaSource;
-@@ -606,7 +1035,7 @@
+@@ -601,12 +1067,24 @@
+ 
+     private void CheckOverlayTimeout()
+     {
++        var nowTick = Environment.TickCount64;
++        if ((IsSeekLeftFeedbackVisible || IsSeekRightFeedbackVisible) && nowTick >= _seekFeedbackClearAtTick)
++        {
++            ResetSeekFeedback();
++        }
++
++        if (IsHudStatusVisible && nowTick >= _statusHudClearAtTick)
++        {
++            IsHudStatusVisible = false;
++            _statusHudClearAtTick = 0;
++        }
++
+         if (IsSeekPreviewVisible && DateTime.UtcNow > _seekPreviewUntil)
+         {
              IsSeekPreviewVisible = false;
          }
  
@@ -6958,7 +7220,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              && DateTime.UtcNow - _lastActivity > _overlayTimeout)
          {
              IsOverlayVisible = false;
-@@ -614,6 +1043,9 @@
+@@ -614,6 +1092,9 @@
      }
  
      private void OnNextUpRequested(object? sender, EventArgs e)
@@ -6968,7 +7230,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      {
          var next = Manager.NextItem;
          if (next is null)
-@@ -621,29 +1053,72 @@
+@@ -621,29 +1102,72 @@
              return;
          }
  
@@ -6997,7 +7259,8 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private void StartNextUpTimer()
 +    {
-+        _nextUpTimer?.Dispose();
+         _nextUpTimer?.Dispose();
+-        if (_nextUpRemaining > 0)
 +        _nextUpTimer = null;
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
 +        {
@@ -7019,8 +7282,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private void SuspendNextUpCountdown()
 +    {
-         _nextUpTimer?.Dispose();
--        if (_nextUpRemaining > 0)
++        _nextUpTimer?.Dispose();
 +        _nextUpTimer = null;
 +    }
 +
@@ -7045,13 +7307,17 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
              return;
          }
  
-@@ -655,6 +1130,48 @@
+@@ -655,6 +1179,57 @@
          }
      }
  
 +    private void OnAppBackgrounded(object? sender, EventArgs e)
 +    {
 +        _isAppBackgrounded = true;
++        _isSeeking = false;
++        IsScrubbing = false;
++        _hasPendingStepSeek = false;
++        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
 +        SuspendNextUpCountdown();
 +    }
 +
@@ -7063,6 +7329,11 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +
 +    private bool ShouldApplyPlayerPosition(double position)
 +    {
++        if (_hasPendingStepSeek)
++        {
++            return false;
++        }
++
 +        if (_seekSettleUntil == default)
 +        {
 +            return true;
@@ -7094,7 +7365,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
      private void UpdateNextUpCountdown()
          => NextUpCountdownText = _nextUpRemaining > 0
              ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Player_StartingIn, _nextUpRemaining)
-@@ -668,69 +1185,248 @@
+@@ -668,69 +1243,282 @@
          }
      }
  
@@ -7113,6 +7384,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            }
 +
 +            HideNextUp();
++            ResetSeekFeedback();
 +            IsOverlayVisible = false;
 +            IsSeekPreviewVisible = false;
 +            IsFinishedVisible = true;
@@ -7134,6 +7406,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +            }
 +
 +            HideNextUp();
++            ResetSeekFeedback();
 +            IsFinishedVisible = false;
 +            IsOverlayVisible = false;
 +            IsSeekPreviewVisible = false;
@@ -7224,20 +7497,54 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
 +        JumpToChapter(position - start > 3 || current == 0 ? current : current - 1);
 +    }
 +
++    private void SeekByStep(bool forward)
++    {
++        var step = forward
++            ? _preferencesService.Playback.SkipForwardSeconds
++            : -_preferencesService.Playback.SkipBackSeconds;
++
++        // Chain consecutive skips off the pending target and coalesce rapid taps into one smooth libVLC seek.
++        var baseline = _hasPendingStepSeek || (_seekSettleUntil != default && DateTime.UtcNow < _seekSettleUntil)
++            ? _seekTarget
++            : PositionSeconds;
++        var max = DurationSeconds > 1 ? DurationSeconds - 1 : Math.Max(0, DurationSeconds);
++        var target = Math.Clamp(baseline + step, 0, max);
++
++        _seekTarget = target;
++        _hasPendingStepSeek = true;
++        _seekSettleUntil = DateTime.UtcNow.AddSeconds(3);
++        PositionSeconds = target;
++        _pendingSeekTimer.Change(150, Timeout.Infinite);
++    }
++
++    private void CommitPendingStepSeek()
++    {
++        if (!_hasPendingStepSeek || _isSeeking || _isClosing)
++        {
++            return;
++        }
++
++        _hasPendingStepSeek = false;
++        _seekSettleUntil = DateTime.UtcNow.AddSeconds(3);
++        Manager.Seek(TimeSpan.FromSeconds(_seekTarget));
++    }
++
      [RelayCommand]
      private void SkipForward()
      {
 -        ReportActivity();
+-        Manager.SkipForward();
 +        NotifyInteraction();
-         Manager.SkipForward();
++        SeekByStep(forward: true);
      }
  
      [RelayCommand]
      private void SkipBack()
      {
 -        ReportActivity();
+-        Manager.SkipBack();
 +        NotifyInteraction();
-         Manager.SkipBack();
++        SeekByStep(forward: false);
      }
  
      [RelayCommand]
@@ -7355,7 +7662,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +1443,7 @@
+@@ -747,7 +1535,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -7364,7 +7671,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
  
          switch (menu)
          {
-@@ -763,6 +1459,8 @@
+@@ -763,6 +1551,8 @@
              case PlayerMenu.Speed when option.Value is { } speed && Manager.Player is not null:
                  Manager.Player.Speed = speed / 100f;
                  SpeedOptions = SpeedOptions.Select(o => o with { IsSelected = o.Value == speed }).ToList();
@@ -7373,7 +7680,7 @@ diff -ruN -x bin -x obj -x artifacts ./src/Jellyfin.Mvvm/ViewModels/PlayerViewMo
                  break;
          }
      }
-@@ -770,13 +1468,19 @@
+@@ -770,13 +1560,19 @@
      [RelayCommand]
      private void CycleZoom()
      {

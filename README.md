@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.28 |
+| Version name | 0.1.29 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,7 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Player UI bug audit & YouTube-style seeking (0.1.29): fixed the stuck seek-pill timer race (monotonic tick cutoff with 100 ms cushion + fallback cleanup); fixed Play/Pause and tapped controls turning dark/grey on phones (stopped directional auto-focus on mobile and suppressed sticky touch `:pointerover` / `PageView` `:focus-visible` inversion in favour of clean white icons + `:pressed` feedback); switched phone double-tap seeking to YouTube/Netflix style (only the left/right delta + target-time pill, no duplicate bottom seek bar, double-tap cancels single-tap immediately on Tap 2 touch-down, and rapid/back-and-forth skips chain and coalesce into one 150 ms libVLC seek); redesigned the compact Next Up card with a side-by-side thumbnail so it never clips into the top bar when the overlay and secondary Skip credits button are both open; fixed touch seek drags leaving `ChapterHint` or `IsScrubbing` stuck; and deduplicated Android volume slider binder calls.
 - Modernised phone playback UI (0.1.28): credits segments with a next episode now promote directly to the Next Up prompt (even when filler/previews follow the credits) with a secondary "Skip credits" button when post-credits content remains and a dismiss button; the skip button and Next Up card sit in the bottom-right thumb zone (clear of Android's edge-back gesture) with larger tap targets and lift above the seek bar only while the overlay is open; added an optional left-side vertical swipe gesture for per-window screen brightness (with a Settings toggle, no right-side volume swipe) and an overlay Volume/Mute popover synced to Android's media stream; centred Play/Pause and skip transport controls over a top/bottom gradient scrim, added a floating scrub timestamp/chapter preview, cumulative double-tap seek pills, tap-to-toggle remaining time, Ends-at display, speed badge and zoom/speed HUD pills, and changed phone centre double-tap to toggle play/pause instead of leaving fullscreen.
 - Player prompt rendering (0.1.27): the shared Button theme draws every button as a pill with a focus fill; focusing the whole up-next panel made that pill visible through its surface as a two-tone arc. The prompt now uses a normal rounded rectangle, suppresses the focus fill and transform, and draws on an opaque raised surface. The up-next, Finished and interrupted prompts are now single solid surfaces.
 - Player prompt legibility (0.1.26): the up-next, Finished and interrupted panels use an opaque raised surface, so the bright and dark parts of the video behind no longer show through as a two-tone shape.
