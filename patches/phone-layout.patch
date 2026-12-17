@@ -1,7 +1,15 @@
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/App.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-16 18:15:50.913935608 +1100
-@@ -35,6 +35,11 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/App.axaml.cs	2026-12-18 00:03:55.565031714 +1100
+@@ -23,6 +23,7 @@
+ public partial class App : Application
+ {
+     private static IServiceProvider? _services;
++    private static string? _pendingNavigationStateJson;
+     private MainView? _mainView;
+ 
+     /// <summary>
+@@ -35,6 +36,28 @@
      /// </summary>
      public static IServiceProvider Services => _services ?? throw new InvalidOperationException("The application is not initialized");
  
@@ -10,10 +18,27 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App
 +    /// </summary>
 +    public static bool IsInitialized => _services is not null;
 +
++    /// <summary>
++    /// Stores or clears a serialized navigation snapshot to restore on startup.
++    /// </summary>
++    /// <param name="json">The serialized navigation snapshot, or <c>null</c> to clear.</param>
++    public static void SetPendingNavigationState(string? json)
++    {
++        if (_services?.GetService(typeof(INavigationSessionService)) is INavigationSessionService session)
++        {
++            session.PendingSnapshotJson = json;
++            _pendingNavigationStateJson = null;
++        }
++        else
++        {
++            _pendingNavigationStateJson = json;
++        }
++    }
++
      /// <inheritdoc />
      public override void Initialize()
      {
-@@ -54,6 +59,7 @@
+@@ -54,6 +77,7 @@
          Services.GetRequiredService<RemoteControlService>().Start();
          Services.GetRequiredService<IServerEventService>().Start();
          ComboBoxFocusBehavior.Register();
@@ -21,7 +46,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App
  
          switch (ApplicationLifetime)
          {
-@@ -84,8 +90,8 @@
+@@ -84,8 +108,8 @@
          ImageLoader.AsyncImageLoader = ImageLoaderPipelineBuilder
              .RamCached(new MemoryImageCacheOptions
              {
@@ -32,6 +57,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/App
              })
              .UseTransport(new UserImageCacheTransport(new HttpImageTransport(httpClient), UserImageCacheDirectory))
              .UseDecoder(new PooledBitmapDecoder(Services.GetRequiredService<IImageDecoder>()))
+@@ -96,7 +120,8 @@
+     {
+         if (_mainView is not null)
+         {
+-            // Activity recreation (rotation, configuration changes) reuses the existing view.
++            // Activity recreation without process death keeps the existing view; do not replay saved state.
++            SetPendingNavigationState(null);
+             if (_mainView.Parent is ContentControl oldHost)
+             {
+                 oldHost.Content = null;
+@@ -105,6 +130,11 @@
+             return _mainView;
+         }
+ 
++        if (_pendingNavigationStateJson is not null)
++        {
++            SetPendingNavigationState(_pendingNavigationStateJson);
++        }
++
+         var viewModel = Services.GetRequiredService<MainViewModel>();
+         _mainView = new MainView { DataContext = viewModel };
+         viewModel.StartAsync().SafeFireAndForget();
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Behaviors/CardBehavior.cs	2026-12-16 13:25:22.818164342 +1100
@@ -2551,7 +2598,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      </DataTemplate>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-16 12:22:09.166403019 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-18 00:03:25.205293977 +1100
 @@ -29,6 +29,11 @@
          services.AddSdkClients();
  
@@ -2564,7 +2611,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
          services.TryAddSingleton<ISettingsService, FileSettingsService>();
          services.TryAddSingleton<IDeviceInfo, DefaultDeviceInfo>();
          services.TryAddSingleton<IPlatformDefaults, DefaultPlatformDefaults>();
-@@ -49,6 +54,8 @@
+@@ -41,6 +46,7 @@
+         services.AddSingleton<INotificationService>(s => s.GetRequiredService<NotificationService>());
+ 
+         services.AddSingleton<INavigationService, NavigationService>();
++        services.AddSingleton<INavigationSessionService, NavigationSessionService>();
+         services.AddSingleton<IAuthenticationService, AuthenticationService>();
+         services.AddSingleton<ILibraryService, LibraryService>();
+         services.AddSingleton<IStateService, StateService>();
+@@ -49,6 +55,8 @@
          services.AddSingleton<IImageUrlService, ImageUrlService>();
          services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
          services.AddSingleton<IBackdropService, BackdropService>();
@@ -2927,7 +2982,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-02 03:29:51.653808167 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/ItemDetailsView.axaml	2026-12-18 00:03:55.577031611 +1100
 @@ -15,7 +15,7 @@
              <StackPanel Margin="0,0,0,48"
                          Spacing="8">
@@ -2937,7 +2992,110 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                        ColumnDefinitions="*,Auto">
                      <StackPanel Grid.Column="0"
                                  MaxWidth="960"
-@@ -101,8 +101,8 @@
+@@ -47,6 +47,102 @@
+                                    IsVisible="{Binding Genres, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Text="{Binding Genres}"
+                                    TextWrapping="Wrap" />
++
++                        <!--  Actions  -->
++                        <WrapPanel Margin="0,10,0,4"
++                                   ItemSpacing="16"
++                                   LineSpacing="16">
++                            <Button controls:PageView.IsInitialFocus="True"
++                                    Classes="accent"
++                                    Command="{Binding PlayCommand}"
++                                    IsVisible="{Binding CanResume}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Style="Filled"
++                                                      Symbol="Play" />
++                                    <TextBlock Text="{Binding ResumeText}" />
++                                </StackPanel>
++                            </Button>
++                            <Button controls:PageView.IsInitialFocus="True"
++                                    Classes="accent"
++                                    Command="{Binding PlayCommand}"
++                                    IsVisible="{Binding ShowPlay}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Style="Filled"
++                                                      Symbol="Play" />
++                                    <TextBlock Text="{x:Static strings:Strings.Item_Play}" />
++                                </StackPanel>
++                            </Button>
++                            <Button Command="{Binding RestartCommand}"
++                                    IsVisible="{Binding CanResume}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Symbol="ArrowCounterclockwise" />
++                                    <TextBlock Text="{x:Static strings:Strings.Item_Restart}" />
++                                </StackPanel>
++                            </Button>
++                            <Button Command="{Binding ShuffleCommand}"
++                                    IsVisible="{Binding CanShuffle}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Symbol="ArrowShuffle" />
++                                    <TextBlock Text="{x:Static strings:Strings.Item_Shuffle}" />
++                                </StackPanel>
++                            </Button>
++                            <Button Command="{Binding PlayTrailerCommand}"
++                                    IsVisible="{Binding HasTrailer}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Symbol="FilmstripPlay" />
++                                    <TextBlock Text="{x:Static strings:Strings.Item_Trailer}" />
++                                </StackPanel>
++                            </Button>
++                            <Button Classes="icon"
++                                    Command="{Binding TogglePlayedCommand}"
++                                    IsVisible="{Binding CanMarkPlayed}"
++                                    ToolTip.Tip="{x:Static strings:Strings.Item_Watched}">
++                                <icons:FluentIcon Width="24"
++                                                  Height="24"
++                                                  Style="{Binding IsPlayed, Converter={x:Static conv:JellyfinConverters.FilledIcon}}"
++                                                  Symbol="CheckmarkCircle" />
++                            </Button>
++                            <Button Classes="icon"
++                                    Command="{Binding ToggleFavoriteCommand}"
++                                    ToolTip.Tip="{x:Static strings:Strings.Item_Favorite}">
++                                <icons:FluentIcon Width="24"
++                                                  Height="24"
++                                                  Style="{Binding IsFavorite, Converter={x:Static conv:JellyfinConverters.FilledIcon}}"
++                                                  Symbol="Heart" />
++                            </Button>
++                            <Button Command="{Binding GoToSeriesCommand}"
++                                    IsVisible="{Binding CanGoToSeries}">
++                                <StackPanel Orientation="Horizontal"
++                                            Spacing="8">
++                                    <icons:FluentIcon Width="22"
++                                                      Height="22"
++                                                      Size="Size20"
++                                                      Symbol="TV" />
++                                    <TextBlock Text="{x:Static strings:Strings.Item_GoToSeries}" />
++                                </StackPanel>
++                            </Button>
++                        </WrapPanel>
++
+                         <TextBlock Margin="0,8,0,0"
+                                    FontSize="{DynamicResource FontSizeLg}"
+                                    FontStyle="Italic"
+@@ -101,8 +197,8 @@
                          </Grid>
                      </StackPanel>
  
@@ -2947,14 +3105,111 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                              Width="{Binding PosterShape, Converter={x:Static conv:JellyfinConverters.DetailsPosterWidth}}"
                              Height="{Binding PosterShape, Converter={x:Static conv:JellyfinConverters.DetailsPosterHeight}}"
                              VerticalAlignment="Top"
-@@ -117,6 +117,7 @@
+@@ -117,103 +213,9 @@
                                     Stretch="UniformToFill" />
                          </Panel>
                      </Border>
 +                    </Panel>
                  </Grid>
  
-                 <!--  Actions  -->
+-                <!--  Actions  -->
+-                <WrapPanel Margin="48,16,48,4"
+-                           ItemSpacing="16"
+-                           LineSpacing="16">
+-                    <Button controls:PageView.IsInitialFocus="True"
+-                            Classes="accent"
+-                            Command="{Binding PlayCommand}"
+-                            IsVisible="{Binding CanResume}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Style="Filled"
+-                                              Symbol="Play" />
+-                            <TextBlock Text="{Binding ResumeText}" />
+-                        </StackPanel>
+-                    </Button>
+-                    <Button controls:PageView.IsInitialFocus="True"
+-                            Classes="accent"
+-                            Command="{Binding PlayCommand}"
+-                            IsVisible="{Binding ShowPlay}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Style="Filled"
+-                                              Symbol="Play" />
+-                            <TextBlock Text="{x:Static strings:Strings.Item_Play}" />
+-                        </StackPanel>
+-                    </Button>
+-                    <Button Command="{Binding RestartCommand}"
+-                            IsVisible="{Binding CanResume}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Symbol="ArrowCounterclockwise" />
+-                            <TextBlock Text="{x:Static strings:Strings.Item_Restart}" />
+-                        </StackPanel>
+-                    </Button>
+-                    <Button Command="{Binding ShuffleCommand}"
+-                            IsVisible="{Binding CanShuffle}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Symbol="ArrowShuffle" />
+-                            <TextBlock Text="{x:Static strings:Strings.Item_Shuffle}" />
+-                        </StackPanel>
+-                    </Button>
+-                    <Button Command="{Binding PlayTrailerCommand}"
+-                            IsVisible="{Binding HasTrailer}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Symbol="FilmstripPlay" />
+-                            <TextBlock Text="{x:Static strings:Strings.Item_Trailer}" />
+-                        </StackPanel>
+-                    </Button>
+-                    <Button Classes="icon"
+-                            Command="{Binding TogglePlayedCommand}"
+-                            IsVisible="{Binding CanMarkPlayed}"
+-                            ToolTip.Tip="{x:Static strings:Strings.Item_Watched}">
+-                        <icons:FluentIcon Width="24"
+-                                          Height="24"
+-                                          Style="{Binding IsPlayed, Converter={x:Static conv:JellyfinConverters.FilledIcon}}"
+-                                          Symbol="CheckmarkCircle" />
+-                    </Button>
+-                    <Button Classes="icon"
+-                            Command="{Binding ToggleFavoriteCommand}"
+-                            ToolTip.Tip="{x:Static strings:Strings.Item_Favorite}">
+-                        <icons:FluentIcon Width="24"
+-                                          Height="24"
+-                                          Style="{Binding IsFavorite, Converter={x:Static conv:JellyfinConverters.FilledIcon}}"
+-                                          Symbol="Heart" />
+-                    </Button>
+-                    <Button Command="{Binding GoToSeriesCommand}"
+-                            IsVisible="{Binding CanGoToSeries}">
+-                        <StackPanel Orientation="Horizontal"
+-                                    Spacing="8">
+-                            <icons:FluentIcon Width="22"
+-                                              Height="22"
+-                                              Size="Size20"
+-                                              Symbol="TV" />
+-                            <TextBlock Text="{x:Static strings:Strings.Item_GoToSeries}" />
+-                        </StackPanel>
+-                    </Button>
+-                </WrapPanel>
+-
+                 <!--  Version and track selection  -->
+                 <WrapPanel Margin="48,8,48,0"
+                            IsVisible="{Binding HasStreamSelection}"
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/LibraryView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/LibraryView.axaml	2026-12-02 03:25:23.804797510 +1100
@@ -6507,7 +6762,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-16 12:22:20.375333423 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-18 00:03:55.571031663 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
  using Android.Content.PM;
@@ -6518,7 +6773,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
  using static Android.Content.Intent;
  
  namespace Jellyfin.Avalonia.Android;
-@@ -9,7 +12,7 @@
+@@ -9,14 +12,108 @@
  /// The main activity, launchable from both the phone and the Android TV (leanback) launcher.
  /// </summary>
  [Activity(
@@ -6527,10 +6782,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
      Theme = "@style/JellyfinTheme",
      Icon = "@mipmap/ic_launcher",
      MainLauncher = true,
-@@ -19,4 +22,79 @@
+     Exported = true,
+     LaunchMode = LaunchMode.SingleTask,
++    AlwaysRetainTaskState = true,
+     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
  [IntentFilter([ActionMain], Categories = [CategoryLauncher, CategoryLeanbackLauncher])]
  public class MainActivity : AvaloniaMainActivity
  {
++    private const string NavigationStateKey = "jellyfin.navigation.state";
++
 +    /// <summary>
 +    /// Gets the running activity, so platform services can reach its window.
 +    /// </summary>
@@ -6539,6 +6799,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    /// <inheritdoc />
 +    protected override void OnCreate(Bundle? savedInstanceState)
 +    {
++        App.SetPendingNavigationState(savedInstanceState?.GetString(NavigationStateKey));
 +        base.OnCreate(savedInstanceState);
 +        Current = this;
 +
@@ -6597,6 +6858,21 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    }
 +
 +    /// <inheritdoc />
++    protected override void OnSaveInstanceState(Bundle outState)
++    {
++        base.OnSaveInstanceState(outState);
++
++        if (App.IsInitialized && App.Services.GetService(typeof(INavigationSessionService)) is INavigationSessionService session)
++        {
++            var json = session.CaptureSnapshotJson();
++            if (!string.IsNullOrEmpty(json))
++            {
++                outState.PutString(NavigationStateKey, json);
++            }
++        }
++    }
++
++    /// <inheritdoc />
 +    protected override void OnDestroy()
 +    {
 +        if (ReferenceEquals(Current, this))
@@ -6648,6 +6924,43 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Bro
 +    /// <inheritdoc />
      public void SetFullScreen(TopLevel topLevel, bool fullScreen) => BrowserInterop.SetFullscreen(fullScreen);
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs	2026-12-18 00:03:25.226293795 +1100
+@@ -64,7 +64,7 @@
+         _player.Opening += (_, _) => SetState(PlayerState.Opening);
+         _player.Buffering += OnBuffering;
+         _player.Playing += OnPlaying;
+-        _player.Paused += (_, _) => SetState(PlayerState.Paused);
++        _player.Paused += OnPaused;
+         _player.EndReached += (_, _) => SetState(PlayerState.Ended);
+         _player.EncounteredError += OnError;
+         _player.TimeChanged += (_, _) => PositionChanged?.Invoke(this, EventArgs.Empty);
+@@ -154,6 +154,11 @@
+             media.AddOption(":start-time=" + request.StartPosition.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
+         }
+ 
++        if (request.StartPaused)
++        {
++            media.AddOption(":start-paused");
++        }
++
+         if (request.AudioTrackPosition is { } audio)
+         {
+             media.AddOption(":audio-track=" + audio.ToString(CultureInfo.InvariantCulture));
+@@ -373,6 +378,12 @@
+         ApplyPendingTrackSelection();
+     }
+ 
++    private void OnPaused(object? sender, EventArgs e)
++    {
++        SetState(PlayerState.Paused);
++        ApplyPendingTrackSelection();
++    }
++
+     private void OnElementaryStreamAdded(object? sender, MediaPlayerESAddedEventArgs e)
+     {
+         if (e.Type == TrackType.Text && _pendingTrackSelection)
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs	2026-12-06 21:36:35.613286890 +1100
@@ -6660,6 +6973,98 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/
 +/// <param name="StartSeconds">The chapter start, in seconds.</param>
 +/// <param name="Name">The chapter name, when the server has one.</param>
 +public sealed record ChapterModel(double StartSeconds, string? Name);
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs	2026-12-18 00:02:58.088530613 +1100
+@@ -0,0 +1,42 @@
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// A lightweight serializable navigation route entry captured for process-death restoration.
++/// </summary>
++public sealed class NavigationRouteEntry
++{
++    /// <summary>
++    /// Gets or sets the route identifier.
++    /// </summary>
++    public string Route { get; set; } = string.Empty;
++
++    /// <summary>
++    /// Gets or sets the associated library or media item identifier, if any.
++    /// </summary>
++    public Guid? ItemId { get; set; }
++
++    /// <summary>
++    /// Gets or sets the search query, if any.
++    /// </summary>
++    public string? Query { get; set; }
++
++    /// <summary>
++    /// Gets or sets the playback position in ticks when restoring playback.
++    /// </summary>
++    public long? PositionTicks { get; set; }
++
++    /// <summary>
++    /// Gets or sets the selected media source identifier when restoring playback.
++    /// </summary>
++    public string? MediaSourceId { get; set; }
++
++    /// <summary>
++    /// Gets or sets the selected audio stream index when restoring playback.
++    /// </summary>
++    public int? AudioStreamIndex { get; set; }
++
++    /// <summary>
++    /// Gets or sets the selected subtitle stream index when restoring playback.
++    /// </summary>
++    public int? SubtitleStreamIndex { get; set; }
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationSessionSnapshot.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationSessionSnapshot.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationSessionSnapshot.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationSessionSnapshot.cs	2026-12-18 00:02:58.093530569 +1100
+@@ -0,0 +1,29 @@
++using System.Collections.ObjectModel;
++
++namespace Jellyfin.Mvvm.Models;
++
++/// <summary>
++/// A lightweight snapshot of the active navigation stack saved across Android process death.
++/// </summary>
++public sealed class NavigationSessionSnapshot
++{
++    /// <summary>
++    /// Gets or sets the UTC timestamp in ticks when the snapshot was saved.
++    /// </summary>
++    public long SavedAtUtcTicks { get; set; }
++
++    /// <summary>
++    /// Gets or sets the active server identifier.
++    /// </summary>
++    public Guid ServerId { get; set; }
++
++    /// <summary>
++    /// Gets or sets the active user identifier.
++    /// </summary>
++    public Guid UserId { get; set; }
++
++    /// <summary>
++    /// Gets the saved navigation entries ordered from bottom of stack to top.
++    /// </summary>
++    public Collection<NavigationRouteEntry> Entries { get; init; } = [];
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/PlaybackRequest.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/PlaybackRequest.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/PlaybackRequest.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/PlaybackRequest.cs	2026-12-18 00:03:25.210293934 +1100
+@@ -27,4 +27,9 @@
+     /// Gets the subtitle stream index of the first item, -1 to disable subtitles.
+     /// </summary>
+     public int? SubtitleStreamIndex { get; init; }
++
++    /// <summary>
++    /// Gets a value indicating whether playback should open in a paused state.
++    /// </summary>
++    public bool StartPaused { get; init; }
+ }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/SeerrCardModel.cs	2026-12-06 22:22:23.924868666 +1100
@@ -7210,6 +7615,32 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/
 +        _ => 0
 +    };
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/MvvmJsonSerializerContext.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/MvvmJsonSerializerContext.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/MvvmJsonSerializerContext.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/MvvmJsonSerializerContext.cs	2026-12-18 00:02:58.098530525 +1100
+@@ -9,6 +9,7 @@
+ /// </summary>
+ [JsonSourceGenerationOptions(UseStringEnumConverter = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+ [JsonSerializable(typeof(StateContainerModel))]
++[JsonSerializable(typeof(NavigationSessionSnapshot))]
+ [JsonSerializable(typeof(PlaybackPreferences))]
+ [JsonSerializable(typeof(UserInterfacePreferences))]
+ [JsonSerializable(typeof(ServerDiscoveryResponse))]
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/MediaLoadRequest.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/MediaLoadRequest.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/MediaLoadRequest.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/MediaLoadRequest.cs	2026-12-18 00:03:25.216293882 +1100
+@@ -49,6 +49,11 @@
+     /// Gets the display title.
+     /// </summary>
+     public string? Title { get; init; }
++
++    /// <summary>
++    /// Gets a value indicating whether media should open in a paused state.
++    /// </summary>
++    public bool StartPaused { get; init; }
+ }
+ 
+ /// <summary>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackInterruptedEventArgs.cs	2026-12-09 01:14:22.703394927 +1100
@@ -7237,7 +7668,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-09 01:14:22.703394927 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Playback/PlaybackManager.cs	2026-12-18 00:03:55.549031852 +1100
 @@ -39,6 +39,8 @@
      private readonly IPreferencesService _preferencesService;
      private readonly IPlayerBackend _backend;
@@ -7317,14 +7748,26 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
      /// Gets a value indicating whether there is a next item.
      /// </summary>
      public bool HasNext => CurrentIndex >= 0 && CurrentIndex < Queue.Count - 1;
-@@ -320,22 +350,36 @@
+@@ -282,8 +312,9 @@
+         }
+ 
+         Queue = queue;
++        var startPaused = request.StartPaused;
+         _initialSelection = request;
+-        await PlayIndexAsync(Math.Clamp(startIndex, 0, queue.Count - 1), startPosition).ConfigureAwait(true);
++        await PlayIndexAsync(Math.Clamp(startIndex, 0, queue.Count - 1), startPosition, applyResumeRewind: !startPaused, startPaused: startPaused).ConfigureAwait(true);
+     }
+ 
+     /// <summary>
+@@ -320,22 +351,37 @@
      /// </summary>
      /// <param name="index">The queue index.</param>
      /// <param name="startPositionTicks">The start position.</param>
 +    /// <param name="applyResumeRewind">Whether to apply the resume rewind preference to the start position.</param>
++    /// <param name="startPaused">Whether to start in a paused state.</param>
      /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
 -    public async Task PlayIndexAsync(int index, long? startPositionTicks = null)
-+    public async Task PlayIndexAsync(int index, long? startPositionTicks = null, bool applyResumeRewind = true)
++    public async Task PlayIndexAsync(int index, long? startPositionTicks = null, bool applyResumeRewind = true, bool startPaused = false)
      {
 -        if (index < 0 || index >= Queue.Count)
 +        var session = _sessionCancellation;
@@ -7358,16 +7801,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          CurrentMediaSource = null;
          AudioStreamIndex = _initialSelection?.AudioStreamIndex;
          SubtitleStreamIndex = _initialSelection?.SubtitleStreamIndex;
-@@ -346,7 +390,7 @@
+@@ -346,7 +392,7 @@
          _retriedWithTranscoding = false;
          OnPropertyChanged(nameof(IsVideo));
  
 -        await LoadCurrentAsync(startPositionTicks, enableDirectPlay: true).ConfigureAwait(true);
-+        await LoadCurrentAsync(startPositionTicks, enableDirectPlay: true, applyResumeRewind).ConfigureAwait(true);
++        await LoadCurrentAsync(startPositionTicks, enableDirectPlay: true, applyResumeRewind, startPaused).ConfigureAwait(true);
          LoadSegmentsAsync(CurrentItem).SafeFireAndForget(ex => _logger.LogWarning(ex, "Unable to load media segments"));
      }
  
-@@ -363,6 +407,12 @@
+@@ -363,6 +409,12 @@
      }
  
      /// <summary>
@@ -7380,7 +7823,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
      /// Play the previous item, or restart the current item when past the first seconds.
      /// </summary>
      /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-@@ -378,14 +428,29 @@
+@@ -378,14 +430,29 @@
      }
  
      /// <summary>
@@ -7413,7 +7856,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          DetachPlayer();
          Queue = [];
          CurrentIndex = -1;
-@@ -394,7 +459,42 @@
+@@ -394,7 +461,43 @@
          MaxBitrateOverride = null;
          ErrorMessage = null;
          State = PlayerState.Idle;
@@ -7450,20 +7893,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
 +            return;
 +        }
 +
++        _pauseAfterLoad = false;
 +        _resumeAfterAudioFocusGain = false;
 +        _itemAtAudioFocusLoss = null;
 +        player.Play();
      }
  
      /// <summary>
-@@ -407,13 +507,13 @@
+@@ -407,13 +510,20 @@
              return;
          }
  
 -        if (Player.State == PlayerState.Playing)
-+        if (Player.State is PlayerState.Playing or PlayerState.Buffering or PlayerState.Opening)
++        if (Player.State is PlayerState.Opening or PlayerState.Buffering && _pauseAfterLoad)
          {
 -            Player.Pause();
++            _pauseAfterLoad = false;
++            _audioFocusService.RequestFocus();
++            return;
++        }
++
++        if (Player.State is PlayerState.Playing or PlayerState.Buffering or PlayerState.Opening)
++        {
 +            Pause();
          }
          else
@@ -7473,7 +7924,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          }
      }
  
-@@ -428,6 +528,7 @@
+@@ -428,6 +538,7 @@
              return;
          }
  
@@ -7481,7 +7932,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          Player.Volume = Math.Clamp(volume, 0, 100);
          ReportProgressAsync().SafeFireAndForget();
      }
-@@ -443,6 +544,7 @@
+@@ -443,6 +554,7 @@
              return;
          }
  
@@ -7489,7 +7940,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          Player.IsMuted = isMuted;
          ReportProgressAsync().SafeFireAndForget();
      }
-@@ -577,6 +679,12 @@
+@@ -577,6 +689,12 @@
          }
  
          _disposed = true;
@@ -7502,7 +7953,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          _sessionCancellation.Cancel();
          _sessionCancellation.Dispose();
          _loadCancellation?.Cancel();
-@@ -585,6 +693,132 @@
+@@ -585,6 +703,132 @@
          DetachPlayer();
      }
  
@@ -7635,7 +8086,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
      private string DeviceId => _deviceId ?? string.Empty;
  
      private PlaybackPreferences GetEffectivePreferences()
-@@ -626,10 +860,10 @@
+@@ -626,10 +870,10 @@
      private async Task ReloadAtCurrentPositionAsync()
      {
          await ReportStoppedAsync().ConfigureAwait(true);
@@ -7644,11 +8095,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
      }
  
 -    private async Task LoadCurrentAsync(long? startPositionTicks, bool enableDirectPlay)
-+    private async Task LoadCurrentAsync(long? startPositionTicks, bool enableDirectPlay, bool applyResumeRewind = true)
++    private async Task LoadCurrentAsync(long? startPositionTicks, bool enableDirectPlay, bool applyResumeRewind = true, bool startPaused = false)
      {
          var item = CurrentItem;
          if (item?.Id is null)
-@@ -707,7 +941,9 @@
+@@ -707,7 +951,9 @@
              PlayMethod = playMethod;
  
              var start = startPositionTicks is { } ticks and > 0
@@ -7659,18 +8110,23 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
                  : TimeSpan.Zero;
  
              var request = new MediaLoadRequest
-@@ -722,6 +958,10 @@
+@@ -718,10 +964,15 @@
+                 StartPosition = start,
+                 Duration = mediaSource.RunTimeTicks is { } runtime ? TimeSpan.FromTicks(runtime) : null,
+                 Title = item.Name,
++                StartPaused = startPaused,
+             };
  
              request = ApplyTrackSelection(request, mediaSource, playMethod);
  
-+            // Ask for audio focus before playback starts. When Android refuses, the stream is still loaded
-+            // so the user can resume later, but the first Playing state is paused immediately.
-+            _pauseAfterLoad = _isBackgrounded || !_audioFocusService.RequestFocus();
++            // Ask for audio focus before playback starts unless starting paused. When Android refuses, the
++            // stream is still loaded so the user can resume later, but the first Playing state is paused immediately.
++            _pauseAfterLoad = startPaused || _isBackgrounded || !_audioFocusService.RequestFocus();
 +
              EnsurePlayer(preferences);
              Duration = request.Duration ?? TimeSpan.Zero;
              Position = start;
-@@ -731,6 +971,12 @@
+@@ -731,6 +982,12 @@
  
              _logger.LogInformation("Playing {Item} using {PlayMethod}", item.Name, playMethod);
              await Player!.LoadAsync(request, cancellationToken).ConfigureAwait(true);
@@ -7683,7 +8139,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
          }
          catch (OperationCanceledException)
          {
-@@ -973,6 +1219,15 @@
+@@ -973,6 +1230,20 @@
                  Duration = Player.Duration;
              }
  
@@ -7696,10 +8152,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
 +                return;
 +            }
 +
++            if (State == PlayerState.Paused)
++            {
++                _pauseAfterLoad = false;
++            }
++
              switch (State)
              {
                  case PlayerState.Playing when !_startReported:
-@@ -1029,7 +1284,7 @@
+@@ -1029,7 +1300,7 @@
              {
                  _retriedWithTranscoding = true;
                  _logger.LogInformation("Retrying playback with transcoding");
@@ -7708,7 +8169,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Playbac
                  return;
              }
  
-@@ -1043,9 +1298,23 @@
+@@ -1043,9 +1314,23 @@
      {
          ReportStoppedAsync().SafeFireAndForget();
  
@@ -7912,8 +8373,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationService.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationService.cs	2026-12-16 18:03:47.356730594 +1100
-@@ -42,6 +42,15 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationService.cs	2026-12-18 00:02:58.124530297 +1100
+@@ -42,8 +42,30 @@
          where TViewModel : BaseViewModel;
  
      /// <summary>
@@ -7929,6 +8390,50 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
      /// Go back to the previous view model.
      /// </summary>
      /// <returns><c>true</c> when navigation happened.</returns>
+     Task<bool> GoBackAsync();
++
++    /// <summary>
++    /// Returns the active navigation stack ordered from bottom to top.
++    /// </summary>
++    /// <returns>The ordered stack snapshot.</returns>
++    IReadOnlyList<BaseViewModel> GetStackSnapshot();
++
++    /// <summary>
++    /// Replaces the navigation stack from saved restore descriptors and initializes only the top view model.
++    /// </summary>
++    /// <param name="entries">The ordered restore entries from bottom to top.</param>
++    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
++    Task RestoreAsync(IReadOnlyList<NavigationRestoreEntry> entries);
+ }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationSessionService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationSessionService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/INavigationSessionService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/INavigationSessionService.cs	2026-12-18 00:03:25.195294064 +1100
+@@ -0,0 +1,25 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Captures and restores lightweight navigation state across Android process death.
++/// </summary>
++public interface INavigationSessionService
++{
++    /// <summary>
++    /// Gets or sets the pending serialized navigation snapshot waiting to be restored at startup.
++    /// </summary>
++    string? PendingSnapshotJson { get; set; }
++
++    /// <summary>
++    /// Serializes the current navigation stack if it should be restored after background process death.
++    /// </summary>
++    /// <returns>The serialized JSON snapshot, or <c>null</c> when nothing needs saving.</returns>
++    string? CaptureSnapshotJson();
++
++    /// <summary>
++    /// Attempts to restore a previously captured navigation snapshot when valid and unexpired.
++    /// </summary>
++    /// <param name="cancellationToken">The cancellation token.</param>
++    /// <returns><c>true</c> if the navigation stack was restored; otherwise <c>false</c>.</returns>
++    Task<bool> TryRestoreAsync(CancellationToken cancellationToken = default);
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ISeerrService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ISeerrService.cs	2026-12-06 21:32:25.548526456 +1100
@@ -8062,9 +8567,47 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +        }
 +    }
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationRestoreEntry.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationRestoreEntry.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationRestoreEntry.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationRestoreEntry.cs	2026-12-18 00:02:58.118530350 +1100
+@@ -0,0 +1,34 @@
++using System.Diagnostics.CodeAnalysis;
++using Jellyfin.Mvvm.ViewModels.Facades;
++using Microsoft.Extensions.DependencyInjection;
++
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// A trimming-safe factory descriptor used to restore a view model in the navigation stack.
++/// </summary>
++/// <param name="Factory">The factory that creates the view model from the service provider.</param>
++/// <param name="Parameter">The navigation parameter to apply when the view model initializes.</param>
++/// <param name="IsRootTab">Whether this entry is the root tab with an empty back stack.</param>
++/// <param name="IsCachedTab">Whether this entry should be kept cached as a top-level tab.</param>
++public sealed record NavigationRestoreEntry(
++    Func<IServiceProvider, BaseViewModel> Factory,
++    object? Parameter,
++    bool IsRootTab = false,
++    bool IsCachedTab = false)
++{
++    /// <summary>
++    /// Creates a <see cref="NavigationRestoreEntry"/> for <typeparamref name="TViewModel"/>.
++    /// </summary>
++    /// <param name="parameter">The optional navigation parameter.</param>
++    /// <param name="isRootTab">Whether this entry is the root tab.</param>
++    /// <param name="isCachedTab">Whether this entry should be cached as a top-level tab.</param>
++    /// <typeparam name="TViewModel">The view model type to instantiate.</typeparam>
++    /// <returns>The restore descriptor.</returns>
++    public static NavigationRestoreEntry Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TViewModel>(
++        object? parameter = null,
++        bool isRootTab = false,
++        bool isCachedTab = false)
++        where TViewModel : BaseViewModel
++        => new(sp => ActivatorUtilities.CreateInstance<TViewModel>(sp), parameter, isRootTab, isCachedTab);
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationService.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationService.cs	2026-12-16 18:03:47.369730488 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationService.cs	2026-12-18 00:02:58.131530236 +1100
 @@ -12,6 +12,8 @@
      private readonly IApplicationService _applicationService;
      private readonly ILogger<NavigationService> _logger;
@@ -8161,39 +8704,100 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
              Navigated?.Invoke(this, EventArgs.Empty);
          }).ConfigureAwait(true);
  
-@@ -88,12 +161,29 @@
+@@ -74,6 +147,78 @@
+         return true;
+     }
+ 
++    /// <inheritdoc />
++    public IReadOnlyList<BaseViewModel> GetStackSnapshot()
++    {
++        var snapshot = new List<BaseViewModel>(_backStack.Count + (Current is not null ? 1 : 0));
++        foreach (var item in _backStack.Reverse())
++        {
++            snapshot.Add(item);
++        }
++
++        if (Current is not null)
++        {
++            snapshot.Add(Current);
++        }
++
++        return snapshot;
++    }
++
++    /// <inheritdoc />
++    public async Task RestoreAsync(IReadOnlyList<NavigationRestoreEntry> entries)
++    {
++        ArgumentNullException.ThrowIfNull(entries);
++        if (entries.Count == 0)
++        {
++            return;
++        }
++
++        BaseViewModel? top = null;
++        object? topParameter = null;
++
++        await _applicationService.DispatchAsync(() =>
++        {
++            var previous = Current;
++            previous?.OnNavigatedFrom();
++            ClearAndDisposeAll(previous);
++
++            for (var i = 0; i < entries.Count; i++)
++            {
++                var entry = entries[i];
++                var vm = entry.Factory(_serviceProvider);
++                if (entry.IsCachedTab)
++                {
++                    _tabs[vm.GetType()] = vm;
++                }
++
++                if (entry.IsRootTab)
++                {
++                    _rootTab = vm;
++                }
++
++                if (i < entries.Count - 1)
++                {
++                    vm.SetPendingParameter(entry.Parameter);
++                    _backStack.Push(vm);
++                }
++                else
++                {
++                    top = vm;
++                    topParameter = entry.Parameter;
++                }
++            }
++
++            Current = top;
++            Navigated?.Invoke(this, EventArgs.Empty);
++        }).ConfigureAwait(true);
++
++        if (top is not null)
++        {
++            _logger.LogDebug("Restored navigation stack with top {ViewModel}", top.GetType().Name);
++            await top.OnNavigatedToAsync(topParameter, NavigationMode.New).ConfigureAwait(true);
++        }
++    }
++
+     private async Task NavigateInternalAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TViewModel>(object? parameter, bool clearStack)
+         where TViewModel : BaseViewModel
+     {
+@@ -88,12 +233,7 @@
  
              if (clearStack)
              {
-+                var toDispose = new HashSet<BaseViewModel>(ReferenceEqualityComparer.Instance);
-+                foreach (var tab in _tabs.Values)
-+                {
-+                    toDispose.Add(tab);
-+                }
-+
-+                _tabs.Clear();
-+                _rootTab = null;
-+
-                 while (_backStack.Count > 0)
-                 {
+-                while (_backStack.Count > 0)
+-                {
 -                    DisposeViewModel(_backStack.Pop());
-+                    toDispose.Add(_backStack.Pop());
-                 }
- 
+-                }
+-
 -                DisposeViewModel(previous);
-+                if (previous is not null)
-+                {
-+                    toDispose.Add(previous);
-+                }
-+
-+                foreach (var item in toDispose)
-+                {
-+                    DisposeViewModel(item);
-+                }
++                ClearAndDisposeAll(previous);
              }
              else if (previous is not null)
              {
-@@ -103,7 +193,7 @@
+@@ -103,7 +243,7 @@
                  }
                  else
                  {
@@ -8202,10 +8806,37 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
                  }
              }
  
-@@ -115,6 +205,17 @@
+@@ -115,6 +255,44 @@
          await viewModel!.OnNavigatedToAsync(parameter, NavigationMode.New).ConfigureAwait(true);
      }
  
++    private void ClearAndDisposeAll(BaseViewModel? previous)
++    {
++        var toDispose = new HashSet<BaseViewModel>(ReferenceEqualityComparer.Instance);
++        foreach (var tab in _tabs.Values)
++        {
++            toDispose.Add(tab);
++        }
++
++        _tabs.Clear();
++        _rootTab = null;
++
++        while (_backStack.Count > 0)
++        {
++            toDispose.Add(_backStack.Pop());
++        }
++
++        if (previous is not null)
++        {
++            toDispose.Add(previous);
++        }
++
++        foreach (var item in toDispose)
++        {
++            DisposeViewModel(item);
++        }
++    }
++
 +    private bool IsCachedTab(BaseViewModel? viewModel)
 +        => viewModel is not null && _tabs.TryGetValue(viewModel.GetType(), out var cached) && ReferenceEquals(cached, viewModel);
 +
@@ -8220,6 +8851,232 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
      private static void DisposeViewModel(BaseViewModel? viewModel)
      {
          if (viewModel is IDisposable disposable)
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs	2026-12-18 00:03:25.200294020 +1100
+@@ -0,0 +1,222 @@
++using System.Collections.ObjectModel;
++using System.Text.Json;
++using Jellyfin.Mvvm.Models;
++using Jellyfin.Mvvm.Playback;
++using Jellyfin.Mvvm.ViewModels;
++using Jellyfin.Mvvm.ViewModels.Facades;
++using Microsoft.Extensions.Logging;
++
++namespace Jellyfin.Mvvm.Services;
++
++/// <inheritdoc />
++public sealed class NavigationSessionService : INavigationSessionService
++{
++    private static readonly TimeSpan _maxRestoreAge = TimeSpan.FromHours(1);
++
++    private readonly INavigationService _navigationService;
++    private readonly IStateService _stateService;
++    private readonly ILibraryService _libraryService;
++    private readonly PlaybackManager _playbackManager;
++    private readonly ILogger<NavigationSessionService> _logger;
++    private string? _pendingSnapshotJson;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="NavigationSessionService"/> class.
++    /// </summary>
++    /// <param name="navigationService">The navigation service.</param>
++    /// <param name="stateService">The state service.</param>
++    /// <param name="libraryService">The library service.</param>
++    /// <param name="playbackManager">The playback manager.</param>
++    /// <param name="logger">The logger.</param>
++    public NavigationSessionService(
++        INavigationService navigationService,
++        IStateService stateService,
++        ILibraryService libraryService,
++        PlaybackManager playbackManager,
++        ILogger<NavigationSessionService> logger)
++    {
++        _navigationService = navigationService;
++        _stateService = stateService;
++        _libraryService = libraryService;
++        _playbackManager = playbackManager;
++        _logger = logger;
++    }
++
++    /// <inheritdoc />
++    public string? PendingSnapshotJson
++    {
++        get => _pendingSnapshotJson;
++        set => _pendingSnapshotJson = value;
++    }
++
++    /// <inheritdoc />
++    public string? CaptureSnapshotJson()
++    {
++        var serverId = _stateService.GetServerState()?.Id;
++        var userId = _stateService.CurrentUser?.Id;
++        if (serverId is null || userId is null)
++        {
++            return null;
++        }
++
++        var entries = new Collection<NavigationRouteEntry>();
++        foreach (var viewModel in _navigationService.GetStackSnapshot())
++        {
++            var entry = CreateRouteEntry(viewModel);
++            if (entry is not null)
++            {
++                entries.Add(entry);
++            }
++        }
++
++        if (entries.Count == 0 || (entries.Count == 1 && string.Equals(entries[0].Route, "home", StringComparison.Ordinal)))
++        {
++            return null;
++        }
++
++        var snapshot = new NavigationSessionSnapshot
++        {
++            SavedAtUtcTicks = DateTimeOffset.UtcNow.Ticks,
++            ServerId = serverId.Value,
++            UserId = userId.Value,
++            Entries = entries,
++        };
++
++        return JsonSerializer.Serialize(snapshot, JsonOptions.Context.NavigationSessionSnapshot);
++    }
++
++    /// <inheritdoc />
++    public async Task<bool> TryRestoreAsync(CancellationToken cancellationToken = default)
++    {
++        var json = Interlocked.Exchange(ref _pendingSnapshotJson, null);
++        if (string.IsNullOrEmpty(json))
++        {
++            return false;
++        }
++
++        NavigationSessionSnapshot? snapshot;
++        try
++        {
++            snapshot = JsonSerializer.Deserialize(json, JsonOptions.Context.NavigationSessionSnapshot);
++        }
++        catch (Exception ex)
++        {
++            _logger.LogWarning(ex, "Unable to deserialize saved navigation state");
++            return false;
++        }
++
++        var serverId = _stateService.GetServerState()?.Id;
++        var userId = _stateService.CurrentUser?.Id;
++        if (snapshot is not { Entries.Count: > 0 }
++            || serverId != snapshot.ServerId
++            || userId != snapshot.UserId)
++        {
++            return false;
++        }
++
++        var ageTicks = DateTimeOffset.UtcNow.Ticks - snapshot.SavedAtUtcTicks;
++        if (ageTicks < 0 || ageTicks > _maxRestoreAge.Ticks)
++        {
++            return false;
++        }
++
++        try
++        {
++            var restoreEntries = new List<NavigationRestoreEntry>(snapshot.Entries.Count);
++            for (var i = 0; i < snapshot.Entries.Count; i++)
++            {
++                var entry = snapshot.Entries[i];
++                var restoreEntry = entry.Route switch
++                {
++                    "home" => NavigationRestoreEntry.Create<HomeViewModel>(isRootTab: true, isCachedTab: true),
++                    "discover" => NavigationRestoreEntry.Create<DiscoverViewModel>(isCachedTab: true),
++                    "search" => NavigationRestoreEntry.Create<SearchViewModel>(entry.Query, isCachedTab: true),
++                    "library" when entry.ItemId is { } libraryId => NavigationRestoreEntry.Create<LibraryViewModel>(libraryId),
++                    "item" when entry.ItemId is { } itemId => NavigationRestoreEntry.Create<ItemDetailsViewModel>(itemId),
++                    "settings" => NavigationRestoreEntry.Create<SettingsViewModel>(),
++                    "device-profile" => NavigationRestoreEntry.Create<DeviceProfileViewModel>(),
++                    "player" when i == snapshot.Entries.Count - 1 && entry.ItemId is { } playId => await CreatePlayerRestoreEntryAsync(entry, playId, cancellationToken).ConfigureAwait(true),
++                    _ => null,
++                };
++
++                if (restoreEntry is not null)
++                {
++                    restoreEntries.Add(restoreEntry);
++                }
++            }
++
++            if (restoreEntries.Count == 0)
++            {
++                return false;
++            }
++
++            await _navigationService.RestoreAsync(restoreEntries).ConfigureAwait(true);
++            return true;
++        }
++        catch (Exception ex) when (ex is not OperationCanceledException)
++        {
++            _logger.LogWarning(ex, "Unable to restore previous navigation state");
++            return false;
++        }
++    }
++
++    private NavigationRouteEntry? CreateRouteEntry(BaseViewModel viewModel) => viewModel switch
++    {
++        HomeViewModel => new NavigationRouteEntry { Route = "home" },
++        DiscoverViewModel => new NavigationRouteEntry { Route = "discover" },
++        SearchViewModel search => new NavigationRouteEntry { Route = "search", Query = search.SearchText },
++        LibraryViewModel library when library.Library?.Id is { } libraryId => new NavigationRouteEntry { Route = "library", ItemId = libraryId },
++        ItemDetailsViewModel details when details.ItemId != Guid.Empty => new NavigationRouteEntry { Route = "item", ItemId = details.ItemId },
++        PlayerViewModel when _playbackManager.CurrentItem?.Id is { } playId => new NavigationRouteEntry
++        {
++            Route = "player",
++            ItemId = playId,
++            PositionTicks = _playbackManager.Position.Ticks,
++            MediaSourceId = _playbackManager.CurrentMediaSource?.Id,
++            AudioStreamIndex = _playbackManager.AudioStreamIndex,
++            SubtitleStreamIndex = _playbackManager.SubtitleStreamIndex,
++        },
++        SettingsViewModel => new NavigationRouteEntry { Route = "settings" },
++        DeviceProfileViewModel => new NavigationRouteEntry { Route = "device-profile" },
++        _ => null,
++    };
++
++    private async Task<NavigationRestoreEntry?> CreatePlayerRestoreEntryAsync(
++        NavigationRouteEntry entry,
++        Guid itemId,
++        CancellationToken cancellationToken)
++    {
++        var item = await _libraryService.GetItemAsync(itemId, cancellationToken).ConfigureAwait(true);
++        if (item is null)
++        {
++            return null;
++        }
++
++        IReadOnlyList<BaseItemDto> items = [item];
++        var index = 0;
++
++        if (item.Type == BaseItemDto_Type.Episode && item.SeriesId is { } seriesId)
++        {
++            var episodes = await _libraryService.GetEpisodesAsync(seriesId, cancellationToken: cancellationToken).ConfigureAwait(true);
++            for (var i = 0; i < episodes.Count; i++)
++            {
++                if (episodes[i].Id == itemId)
++                {
++                    items = episodes;
++                    index = i;
++                    break;
++                }
++            }
++        }
++
++        var request = new PlaybackRequest(items, index, entry.PositionTicks ?? item.UserData?.PlaybackPositionTicks)
++        {
++            MediaSourceId = entry.MediaSourceId,
++            AudioStreamIndex = entry.AudioStreamIndex,
++            SubtitleStreamIndex = entry.SubtitleStreamIndex,
++            StartPaused = true,
++        };
++
++        return NavigationRestoreEntry.Create<PlayerViewModel>(request);
++    }
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	2026-12-09 01:14:22.705394912 +1100
@@ -8827,6 +9684,31 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +        }
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/Facades/BaseViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/Facades/BaseViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/Facades/BaseViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/Facades/BaseViewModel.cs	2026-12-18 00:03:55.542031912 +1100
+@@ -77,7 +77,11 @@
+         if (!_initialized)
+         {
+             _initialized = true;
+-            _parameter = parameter;
++            if (parameter is not null)
++            {
++                _parameter = parameter;
++            }
++
+             await RunInitializeAsync().ConfigureAwait(true);
+         }
+         else
+@@ -100,6 +104,8 @@
+     {
+     }
+ 
++    internal void SetPendingParameter(object? parameter) => _parameter = parameter;
++
+     /// <summary>
+     /// Initialize the view model.
+     /// </summary>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-16 18:15:50.874935916 +1100
@@ -8874,6 +9756,21 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +        return true;
 +    }
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/ItemDetailsViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/ItemDetailsViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/ItemDetailsViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/ItemDetailsViewModel.cs	2026-12-18 00:02:58.102530490 +1100
+@@ -192,7 +192,10 @@
+     /// </summary>
+     public bool ShowPlay => CanPlay && !CanResume;
+ 
+-    private Guid ItemId { get; set; }
++    /// <summary>
++    /// Gets the current item identifier.
++    /// </summary>
++    public Guid ItemId { get; private set; }
+ 
+     /// <inheritdoc />
+     public void Dispose() => _serverEventService.UserDataChanged -= OnUserDataChanged;
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 18:03:47.382730381 +1100
@@ -10486,3 +11383,50 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              AssDirectPlay = AssDirectPlay,
              PgsDirectPlay = PgsDirectPlay,
          };
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs	2026-12-18 00:03:55.558031775 +1100
+@@ -18,6 +18,7 @@
+     private readonly IDeviceInfo _deviceInfo;
+     private readonly JellyfinSdkSettings _sdkSettings;
+     private readonly PlaybackManager _playbackManager;
++    private readonly INavigationSessionService _navigationSessionService;
+     private readonly ILogger<StartupViewModel> _logger;
+ 
+     /// <summary>
+@@ -32,6 +33,7 @@
+     /// <param name="deviceInfo">The device info.</param>
+     /// <param name="sdkSettings">The sdk settings.</param>
+     /// <param name="playbackManager">The playback manager.</param>
++    /// <param name="navigationSessionService">The navigation session service.</param>
+     /// <param name="logger">The logger.</param>
+     public StartupViewModel(
+         INavigationService navigationService,
+@@ -43,6 +45,7 @@
+         IDeviceInfo deviceInfo,
+         JellyfinSdkSettings sdkSettings,
+         PlaybackManager playbackManager,
++        INavigationSessionService navigationSessionService,
+         ILogger<StartupViewModel> logger)
+         : base(navigationService, applicationService)
+     {
+@@ -53,6 +56,7 @@
+         _deviceInfo = deviceInfo;
+         _sdkSettings = sdkSettings;
+         _playbackManager = playbackManager;
++        _navigationSessionService = navigationSessionService;
+         _logger = logger;
+     }
+ 
+@@ -75,7 +79,10 @@
+         {
+             _logger.LogInformation("Restored session for {User}", _stateService.CurrentUser?.Name);
+             _playbackManager.ReportCapabilitiesAsync().SafeFireAndForget();
+-            await NavigationService.NavigateRootAsync<HomeViewModel>().ConfigureAwait(true);
++            if (!await _navigationSessionService.TryRestoreAsync().ConfigureAwait(true))
++            {
++                await NavigationService.NavigateRootAsync<HomeViewModel>().ConfigureAwait(true);
++            }
+         }
+         else if (_stateService.GetServerState() is not null)
+         {

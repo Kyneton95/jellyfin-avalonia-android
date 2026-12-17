@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.41 |
+| Version name | 0.1.42 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,11 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Android background state restoration & detail actions placement (0.1.42):
+  - Persisted lightweight navigation breadcrumbs (`NavigationSessionSnapshot` with `SavedAtUtcTicks`, active tab, stack routes, and player item/position/stream metadata) via `MainActivity.OnSaveInstanceState` / `OnCreate` with `AlwaysRetainTaskState = true` so switching away or OS process death restores your exact page for up to **1 hour** instead of resetting to Home.
+  - Restoring into `PlayerViewModel` fetches the item (and series episode queue when applicable) and opens paused (`StartPaused` + LibVLC `:start-paused`, without applying resume rewind or stealing audio focus) at the saved timestamp with the overlay ready.
+  - Back-stack pages below the restored top view re-hydrate lazily when navigating back.
+  - Moved the `ItemDetailsView` action buttons (`Play`/`Resume`, `Restart`, `Shuffle`, `Trailer`, `Watched`, `Favorite`, `GoToSeries`) directly under genres above tagline/overview for easier reach on phones.
 - Natural, gesture-faithful scroll physics (0.1.41):
   - Replaced window-averaged release velocity in `SmoothScrollGestureRecognizer` (`ScrollAxisLockBehavior.cs`) with a chronological `20 ms` exit-velocity EMA over recent samples so fast flicks launch at full gesture speed instead of braking against earlier touch-down frames.
   - Replaced `Friction = 2.2` exponential braking with an analytical viscous-drag + rolling-deceleration curve (`VelocityDrag = 0.85`, `RollingDeceleration = 950`, `MaxFlingVelocity = 14000`, `StopVelocity = 5`) for natural glide distance with a crisp settle.
