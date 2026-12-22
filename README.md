@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.44 |
+| Version name | 0.1.45 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,13 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- ReadEra-inspired EPUB & PDF book reader (0.1.45):
+  - Added full native Android book reader (`BookReaderActivity`) running in its own immersive fullscreen window with safe display-cutout padding, keep-screen-on, and per-window brightness control.
+  - Added pure-BCL, trim/AOT-safe `EpubParser` (EPUB 2/3 TOC with NCX/NAV fallback, DTD-safe XML parsing, zip-slip protection) and `BookCacheService` (magic-byte EPUB/PDF detection, atomic streaming download with `/Download` → `/File` fallback, 250 MB LRU cache, and `Utf8JsonWriter`-based local state/preferences).
+  - Added `EpubWebViewController` with zero-R8-risk `OnJsPrompt` bridge, pixel-exact CSS multi-column pagination with smooth slide transitions and scroll mode, left/right side tap zones, swipe page turns, center-tap HUD toggle, internal chapter/anchor link handling, and live theme/font/spacing/margin updates.
+  - Added `PdfReaderController` / `PdfPageView` backed by Android `PdfRenderer` with a thread-safe 3-page LRU cache, background prefetch, pinch/double-tap zoom + pan, and ReadEra color-matrix filters.
+  - Added 5 ReadEra-inspired themes (**Day**, **Sepia** default, **Night**, **Twilight**, **AMOLED**), appearance bottom sheet, EPUB table-of-contents drawer, chapter/page scrub bar, and 5-second debounced + pause/exit Jellyfin reading progress sync.
+  - Wired `ItemDetailsViewModel` / `ItemDetailsView` for books (`Read` / `Continue reading (X%)` / `Restart`).
 - Scroll rubber-band & Seerr integration fixes (0.1.44):
   - Fixed reverse-flick rubber-banding on vertical and horizontal scrolls in `SmoothScrollGestureRecognizer` (`ScrollAxisLockBehavior.cs`) by removing the unsmoothed sign-reversal EMA bypass, filtering tiny lift-off jitter/rebounds, requiring overall gesture displacement to agree before momentum chaining, clearing interrupted velocity after use/capture loss, and adding a generation counter to prevent duplicate animation-frame callbacks.
   - Fixed Seerr (`Discover` & `Search`) status reporting and persistence: mapped `Processing` / `Pending` consistently to `"Requested"` (never `"Downloading"`), made `SeerrCardModel` reactive with a poster status badge, applied `detail.Status` on open, fixed hidden/selectable TV seasons (`HasSeasons` notification + locking already-requested seasons), added request double-tap/race guards, and refreshed/cross-referenced Discover & Search rows when requests are submitted or when returning to the Discover tab.
