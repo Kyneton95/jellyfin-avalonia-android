@@ -922,8 +922,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
  
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	2026-12-16 18:16:25.733660210 +1100
-@@ -0,0 +1,602 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Controls/CardArtwork.cs	2026-12-22 22:38:17.793216054 +1100
+@@ -0,0 +1,659 @@
 +using System.Diagnostics.CodeAnalysis;
 +using System.Globalization;
 +using System.Runtime.InteropServices;
@@ -984,6 +984,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +    public static readonly StyledProperty<int?> UnplayedCountProperty =
 +        AvaloniaProperty.Register<CardArtwork, int?>(nameof(UnplayedCount));
 +
++    /// <summary>
++    /// Defines the <see cref="IsDownloaded"/> property.
++    /// </summary>
++    public static readonly StyledProperty<bool> IsDownloadedProperty =
++        AvaloniaProperty.Register<CardArtwork, bool>(nameof(IsDownloaded));
++
 +    private const int BlurHashSize = 16;
 +    private const int BlurCacheSize = 512;
 +    private const int BlurHashDelayMs = 120;
@@ -999,9 +1005,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +    private static readonly IBrush _defaultBadgeBrush = new SolidColorBrush(Color.Parse("#00A4DC"));
 +    private static readonly IBrush _defaultRangeFillBrush = new SolidColorBrush(Color.Parse("#00A4DC"));
 +    private static readonly IBrush _defaultProgressTrackBrush = new SolidColorBrush(Color.FromArgb(0x66, 0x00, 0x00, 0x00));
++    private static readonly IBrush _downloadBadgeBrush = new SolidColorBrush(Color.FromArgb(0xBF, 0x00, 0x00, 0x00));
++    private static readonly Pen _downloadPen = new(Brushes.White, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 +    private static readonly Typeface _badgeTypeface = new(FontFamily.Default, weight: FontWeight.Bold);
 +    private static readonly StreamGeometry _heartGeometry = CreateHeartGeometry();
 +    private static readonly StreamGeometry _checkmarkGeometry = CreateCheckmarkGeometry();
++    private static readonly StreamGeometry _downloadGeometry = CreateDownloadGeometry();
 +
 +    private static IBrush? _favoriteBrush;
 +    private static IBrush? _badgeBrush;
@@ -1026,7 +1035,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +            ProgressProperty,
 +            IsFavoriteProperty,
 +            IsPlayedProperty,
-+            UnplayedCountProperty);
++            UnplayedCountProperty,
++            IsDownloadedProperty);
 +        IsHitTestVisibleProperty.OverrideDefaultValue<CardArtwork>(false);
 +    }
 +
@@ -1082,6 +1092,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +    {
 +        get => GetValue(UnplayedCountProperty);
 +        set => SetValue(UnplayedCountProperty, value);
++    }
++
++    /// <summary>
++    /// Gets or sets a value indicating whether the item is downloaded locally.
++    /// </summary>
++    public bool IsDownloaded
++    {
++        get => GetValue(IsDownloadedProperty);
++        set => SetValue(IsDownloadedProperty, value);
 +    }
 +
 +    /// <inheritdoc />
@@ -1151,6 +1170,20 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +                if (fillWidth > 0)
 +                {
 +                    context.DrawRectangle(RangeFillBrush, null, new RoundedRect(new Rect(8, rect.Height - 12, fillWidth, 4), 2));
++                }
++            }
++        }
++
++        if (IsDownloaded)
++        {
++            var badgeX = rect.Width - 30;
++            var badgeY = rect.Height - (Progress is > 0 ? 38 : 30);
++            if (badgeX >= 4 && badgeY >= 4)
++            {
++                context.DrawEllipse(_downloadBadgeBrush, null, new Point(badgeX + 11, badgeY + 11), 11, 11);
++                using (context.PushTransform(Matrix.CreateTranslation(badgeX, badgeY)))
++                {
++                    context.DrawGeometry(null, _downloadPen, _downloadGeometry);
 +                }
 +            }
 +        }
@@ -1523,6 +1556,30 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Con
 +        ctx.LineTo(new Point(-1.2, 3.4));
 +        ctx.LineTo(new Point(4.6, -3.0));
 +        ctx.EndFigure(isClosed: false);
++        return geometry;
++    }
++
++    private static StreamGeometry CreateDownloadGeometry()
++    {
++        var geometry = new StreamGeometry();
++        using var ctx = geometry.Open();
++
++        // Downward arrow shaft.
++        ctx.BeginFigure(new Point(11.0, 5.5), isFilled: false);
++        ctx.LineTo(new Point(11.0, 13.0));
++        ctx.EndFigure(isClosed: false);
++
++        // Arrowhead.
++        ctx.BeginFigure(new Point(7.7, 10.0), isFilled: false);
++        ctx.LineTo(new Point(11.0, 13.3));
++        ctx.LineTo(new Point(14.3, 10.0));
++        ctx.EndFigure(isClosed: false);
++
++        // Tray line.
++        ctx.BeginFigure(new Point(6.5, 16.0), isFilled: false);
++        ctx.LineTo(new Point(15.5, 16.0));
++        ctx.EndFigure(isClosed: false);
++
 +        return geometry;
 +    }
 +}
@@ -2532,7 +2589,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      </Thickness>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-22 20:31:41.979583724 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Resources/Templates.axaml	2026-12-22 22:38:17.797216025 +1100
 @@ -1,4 +1,4 @@
 -﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
 +<ResourceDictionary xmlns="https://github.com/avaloniaui"
@@ -2549,7 +2606,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
                          Classes="card-frame">
                      <Panel>
                          <TextBlock Margin="8"
-@@ -29,61 +30,12 @@
+@@ -29,61 +30,13 @@
                                     TextAlignment="Center"
                                     TextTrimming="CharacterEllipsis"
                                     TextWrapping="Wrap" />
@@ -2610,6 +2667,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
 -                                     Value="{Binding Progress, TargetNullValue=0, FallbackValue=0}" />
 +                        <controls:CardArtwork BlurHash="{Binding ImageBlurHash}"
 +                                              ImageUrl="{Binding ImageUrl}"
++                                              IsDownloaded="{Binding IsDownloaded}"
 +                                              IsFavorite="{Binding IsFavorite}"
 +                                              IsPlayed="{Binding IsPlayed}"
 +                                              Progress="{Binding Progress}"
@@ -2617,7 +2675,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
                          <Border Classes="card-focus" />
                      </Panel>
                  </Border>
-@@ -96,6 +48,68 @@
+@@ -96,6 +49,68 @@
          </Button>
      </DataTemplate>
  
@@ -2686,7 +2744,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      <!--  A horizontally scrolling row of cards  -->
      <DataTemplate x:Key="CardRowTemplate"
                    x:DataType="models:HomeRowModel">
-@@ -105,16 +119,13 @@
+@@ -105,16 +120,13 @@
                         Classes="h3"
                         Text="{Binding Name}" />
              <ScrollViewer HorizontalScrollBarVisibility="Hidden"
@@ -6411,8 +6469,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidBookReaderService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBookReaderService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidBookReaderService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBookReaderService.cs	2026-12-22 21:10:50.885103854 +1100
-@@ -0,0 +1,102 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidBookReaderService.cs	2026-12-22 22:37:44.228463083 +1100
+@@ -0,0 +1,157 @@
 +using Android.Content;
 +using Jellyfin.Mvvm.Models;
 +using Jellyfin.Mvvm.Services;
@@ -6426,11 +6484,24 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +internal sealed class AndroidBookReaderService : IBookReaderService
 +{
 +    private static readonly Lock SyncLock = new();
++    private static BookOpenRequest? _activeBook;
 +    private static BookOpenRequest? _pendingRequest;
 +    private static TaskCompletionSource? _pendingTcs;
 +
 +    /// <inheritdoc />
 +    public bool IsSupported => true;
++
++    /// <inheritdoc />
++    public BookOpenRequest? ActiveBook
++    {
++        get
++        {
++            lock (SyncLock)
++            {
++                return _activeBook;
++            }
++        }
++    }
 +
 +    /// <summary>
 +    /// Gets the currently pending request to be consumed by <see cref="BookReaderActivity"/>.
@@ -6468,6 +6539,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        lock (SyncLock)
 +        {
 +            previous = _pendingTcs;
++            _activeBook = request;
 +            _pendingRequest = request;
 +            _pendingTcs = tcs;
 +        }
@@ -6487,6 +6559,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                {
 +                    if (ReferenceEquals(_pendingTcs, tcs))
 +                    {
++                        _activeBook = null;
 +                        _pendingTcs = null;
 +                        _pendingRequest = null;
 +                    }
@@ -6500,9 +6573,45 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    }
 +
 +    /// <summary>
-+    /// Marks the active reader session as closed and completes the awaiting caller task.
++    /// Updates the active book reference, such as when <see cref="BookReaderActivity"/> is restored
++    /// after process death.
 +    /// </summary>
-+    internal static void NotifyClosed()
++    /// <param name="request">The restored book open request.</param>
++    internal static void SetActiveBook(BookOpenRequest request)
++    {
++        ArgumentNullException.ThrowIfNull(request);
++
++        lock (SyncLock)
++        {
++            _activeBook = request;
++        }
++    }
++
++    /// <summary>
++    /// Marks the active reader session as explicitly closed by the user, clearing the active book
++    /// and completing the awaiting caller task.
++    /// </summary>
++    internal static void NotifyExplicitClose()
++    {
++        TaskCompletionSource? tcs;
++        lock (SyncLock)
++        {
++            tcs = _pendingTcs;
++            _activeBook = null;
++            _pendingTcs = null;
++            _pendingRequest = null;
++        }
++
++        tcs?.TrySetResult();
++    }
++
++    /// <summary>
++    /// Notifies the service that <see cref="BookReaderActivity"/> was destroyed. Clears the active
++    /// book only when <paramref name="isExplicitClose"/> is <see langword="true"/> so OS process
++    /// death preserves the active session for restore.
++    /// </summary>
++    /// <param name="isExplicitClose">Whether the user explicitly closed the reader.</param>
++    internal static void NotifyActivityDestroyed(bool isExplicitClose)
 +    {
 +        TaskCompletionSource? tcs;
 +        lock (SyncLock)
@@ -6510,6 +6619,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            tcs = _pendingTcs;
 +            _pendingTcs = null;
 +            _pendingRequest = null;
++            if (isExplicitClose)
++            {
++                _activeBook = null;
++            }
 +        }
 +
 +        tcs?.TrySetResult();
@@ -8211,10 +8324,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	2026-12-22 22:17:13.986594608 +1100
-@@ -0,0 +1,2073 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	2026-12-22 22:37:44.236463024 +1100
+@@ -0,0 +1,2214 @@
 +using System.Globalization;
 +using Android.App;
++using Android.Content;
 +using Android.Content.PM;
 +using Android.Content.Res;
 +using Android.Graphics;
@@ -8253,6 +8367,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    private readonly List<(double Value, TextView Pill)> _spacingPills = [];
 +    private readonly List<(int Value, TextView Pill)> _marginPills = [];
 +    private readonly List<(bool Paged, TextView Pill)> _layoutPills = [];
++    private readonly List<(bool Crop, TextView Pill)> _pdfCropPills = [];
++    private readonly List<(bool LockPortrait, TextView Pill)> _orientationPills = [];
 +
 +    private BookOpenRequest? _request;
 +    private IBookCacheService? _cacheService;
@@ -8322,6 +8438,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    private FrameLayout? _appearanceBackdrop;
 +    private LinearLayout? _appearanceSheet;
 +    private LinearLayout? _appearanceEpubSection;
++    private LinearLayout? _appearancePdfSection;
++    private View? _appearancePdfDivider;
 +    private TextView? _fontSizeValueView;
 +    private TextView? _fontMinusButton;
 +    private TextView? _fontPlusButton;
@@ -8352,20 +8470,46 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    {
 +        base.OnCreate(savedInstanceState);
 +
-+        _request = AndroidBookReaderService.PendingRequest;
-+        if (_request is null)
-+        {
-+            Finish();
-+            return;
-+        }
-+
 +        if (App.IsInitialized)
 +        {
 +            _cacheService = App.Services.GetService(typeof(IBookCacheService)) as IBookCacheService;
 +            _libraryService = App.Services.GetService(typeof(ILibraryService)) as ILibraryService;
 +        }
 +
++        _request = AndroidBookReaderService.PendingRequest;
++        if (_request is null)
++        {
++            if (!App.IsInitialized)
++            {
++                using var intent = new Intent(this, typeof(MainActivity));
++                intent.AddFlags(ActivityFlags.ClearTop | ActivityFlags.SingleTop);
++                StartActivity(intent);
++                Finish();
++                return;
++            }
++
++            var active = _cacheService?.LoadActiveSession();
++            if (active is not null)
++            {
++                var ageTicks = DateTimeOffset.UtcNow.UtcTicks - active.SavedAtUtcTicks;
++                if (ageTicks >= 0 && ageTicks <= TimeSpan.FromHours(1).Ticks)
++                {
++                    _request = active.Request with { StartFromBeginning = false };
++                    AndroidBookReaderService.SetActiveBook(_request);
++                }
++            }
++
++            if (_request is null)
++            {
++                Finish();
++                return;
++            }
++        }
++
++        _cacheService?.SaveActiveSession(_request);
++
 +        _prefs = _cacheService?.LoadPreferences() ?? new ReaderPreferences();
++        ApplyOrientation(_prefs.LockPortrait);
 +        _palette = ReaderPalettes.Get(_prefs.Theme);
 +        _activeTitle = _request.Title;
 +
@@ -8411,7 +8555,23 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    protected override void OnPause()
 +    {
 +        base.OnPause();
++        if (!_isClosing && _request is not null)
++        {
++            _cacheService?.SaveActiveSession(_request);
++        }
++
 +        FlushProgressAndSync();
++    }
++
++    /// <inheritdoc />
++    protected override void OnSaveInstanceState(Bundle outState)
++    {
++        if (!_isClosing && _request is not null)
++        {
++            _cacheService?.SaveActiveSession(_request);
++        }
++
++        base.OnSaveInstanceState(outState);
 +    }
 +
 +    /// <inheritdoc />
@@ -8428,6 +8588,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    /// <inheritdoc />
 +    protected override void OnDestroy()
 +    {
++        var isExplicitClose = _isClosing;
 +        _isClosing = true;
 +        CancelLoad();
 +        _mainHandler.RemoveCallbacks(_syncAction);
@@ -8451,7 +8612,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        _tocAdapter = null;
 +        _mainHandler.Dispose();
 +
-+        AndroidBookReaderService.NotifyClosed();
++        AndroidBookReaderService.NotifyActivityDestroyed(isExplicitClose);
 +        base.OnDestroy();
 +    }
 +
@@ -8520,6 +8681,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +    }
 +
++    private void ApplyOrientation(bool lockPortrait) =>
++        RequestedOrientation = lockPortrait ? ScreenOrientation.Portrait : ScreenOrientation.Unspecified;
++
 +    private void ApplyBrightness(float brightness)
 +    {
 +        var window = Window;
@@ -8584,7 +8748,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +
 +        _isClosing = true;
++        _cacheService?.SaveActiveSession(null);
 +        FlushProgressAndSync();
++        AndroidBookReaderService.NotifyExplicitClose();
 +        Finish();
 +    }
 +
@@ -9070,6 +9236,71 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            ViewGroup.LayoutParams.MatchParent,
 +            ViewGroup.LayoutParams.WrapContent));
 +
++        // PDF-only controls
++        _appearancePdfSection = new LinearLayout(this)
++        {
++            Orientation = Orientation.Vertical,
++            Visibility = ViewStates.Gone
++        };
++
++        var cropRow = CreateOptionRow("Trim margins", out var cropControls);
++        (bool Crop, string Label)[] cropOptions = [(false, "Off"), (true, "On")];
++        foreach (var (crop, label) in cropOptions)
++        {
++            var pill = CreatePillButton(label);
++            var captured = crop;
++            pill.Click += (_, _) =>
++            {
++                if (_prefs.PdfCropMargins == captured)
++                {
++                    return;
++                }
++
++                _prefs.PdfCropMargins = captured;
++                OnPreferencesChanged();
++            };
++            _pdfCropPills.Add((crop, pill));
++            cropControls.AddView(pill, CreatePillLayoutParams(isLast: crop));
++        }
++
++        _appearancePdfSection.AddView(cropRow, CreateRowLayoutParams());
++
++        _appearancePdfDivider = new View(this);
++        _appearancePdfSection.AddView(_appearancePdfDivider, new LinearLayout.LayoutParams(
++            ViewGroup.LayoutParams.MatchParent,
++            Math.Max(1, Dp(1) / 2))
++        {
++            TopMargin = Dp(2),
++            BottomMargin = Dp(14)
++        });
++
++        _appearanceSheet.AddView(_appearancePdfSection, new LinearLayout.LayoutParams(
++            ViewGroup.LayoutParams.MatchParent,
++            ViewGroup.LayoutParams.WrapContent));
++
++        // Orientation row (EPUB & PDF)
++        var orientationRow = CreateOptionRow("Orientation", out var orientationControls);
++        (bool LockPortrait, string Label)[] orientations = [(false, "Auto"), (true, "Portrait")];
++        foreach (var (lockPortrait, label) in orientations)
++        {
++            var pill = CreatePillButton(label);
++            var captured = lockPortrait;
++            pill.Click += (_, _) =>
++            {
++                if (_prefs.LockPortrait == captured)
++                {
++                    return;
++                }
++
++                _prefs.LockPortrait = captured;
++                OnPreferencesChanged();
++            };
++            _orientationPills.Add((lockPortrait, pill));
++            orientationControls.AddView(pill, CreatePillLayoutParams(isLast: lockPortrait));
++        }
++
++        _appearanceSheet.AddView(orientationRow, CreateRowLayoutParams());
++
 +        // Brightness row (EPUB & PDF)
 +        var brightnessHeader = CreateOptionRow("Brightness", out var brightnessControls);
 +        _brightnessAutoButton = CreatePillButton("Auto");
@@ -9282,6 +9513,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    private void OnPreferencesChanged()
 +    {
 +        _palette = ReaderPalettes.Get(_prefs.Theme);
++        ApplyOrientation(_prefs.LockPortrait);
 +        ApplyThemeToChrome();
 +        ApplyBrightness(_prefs.Brightness);
 +        _cacheService?.SavePreferences(_prefs);
@@ -9294,6 +9526,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        if (_pdfController is not null)
 +        {
 +            _pdfController.ApplyTheme(_prefs.Theme, _palette);
++            _pdfController.SetCropMargins(_prefs.PdfCropMargins);
 +        }
 +    }
 +
@@ -9349,6 +9582,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +
 +        _appearanceDivider1?.SetBackgroundColor(p.BorderColor);
 +        _appearanceDivider2?.SetBackgroundColor(p.BorderColor);
++        _appearancePdfDivider?.SetBackgroundColor(p.BorderColor);
 +        foreach (var label in _appearanceLabels)
 +        {
 +            label.SetTextColor(p.TextColor);
@@ -9414,6 +9648,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        foreach (var (paged, pill) in _layoutPills)
 +        {
 +            StylePill(pill, _prefs.PagedMode == paged, p);
++        }
++
++        foreach (var (crop, pill) in _pdfCropPills)
++        {
++            StylePill(pill, _prefs.PdfCropMargins == crop, p);
++        }
++
++        foreach (var (lockPortrait, pill) in _orientationPills)
++        {
++            StylePill(pill, _prefs.LockPortrait == lockPortrait, p);
 +        }
 +
 +        UpdateBrightnessAutoPill();
@@ -9602,6 +9846,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            _appearanceEpubSection.Visibility = ViewStates.Visible;
 +        }
 +
++        if (_appearancePdfSection is not null)
++        {
++            _appearancePdfSection.Visibility = ViewStates.Gone;
++        }
++
 +        var startChapter = 0;
 +        var startPage = 0;
 +        var startScrollFraction = 0.0;
@@ -9655,7 +9904,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        try
 +        {
 +            _pdfController?.Dispose();
-+            _pdfController = new PdfReaderController(this, filePath, _palette, _prefs.Theme);
++            _pdfController = new PdfReaderController(this, filePath, _palette, _prefs.Theme, _prefs.PdfCropMargins);
 +        }
 +        catch (Exception ex)
 +        {
@@ -9683,6 +9932,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        if (_appearanceEpubSection is not null)
 +        {
 +            _appearanceEpubSection.Visibility = ViewStates.Gone;
++        }
++
++        if (_appearancePdfSection is not null)
++        {
++            _appearancePdfSection.Visibility = ViewStates.Visible;
 +        }
 +
 +        var startPage = 0;
@@ -12057,8 +12311,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/PdfReaderController.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/PdfReaderController.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/PdfReaderController.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/PdfReaderController.cs	2026-12-22 21:10:50.891103808 +1100
-@@ -0,0 +1,406 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/PdfReaderController.cs	2026-12-22 22:37:44.231463061 +1100
+@@ -0,0 +1,550 @@
 +using Android.App;
 +using Android.Graphics;
 +using Android.Graphics.Pdf;
@@ -12089,6 +12343,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +
 +    private int _currentPageIndex;
 +    private int _displayedPageIndex = -1;
++    private volatile bool _cropMargins;
 +    private bool _disposed;
 +
 +    /// <summary>
@@ -12098,9 +12353,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    /// <param name="filePath">The local PDF file path.</param>
 +    /// <param name="initialPalette">The initial color palette.</param>
 +    /// <param name="initialTheme">The initial reader theme.</param>
-+    public PdfReaderController(Activity activity, string filePath, ReaderPalette initialPalette, ReaderTheme initialTheme)
++    /// <param name="cropMargins">Whether to automatically crop white margins around PDF pages.</param>
++    public PdfReaderController(
++        Activity activity,
++        string filePath,
++        ReaderPalette initialPalette,
++        ReaderTheme initialTheme,
++        bool cropMargins = false)
 +    {
 +        _activity = activity;
++        _cropMargins = cropMargins;
 +
 +        using var javaFile = new Java.IO.File(filePath);
 +        _fileDescriptor = ParcelFileDescriptor.Open(javaFile, ParcelFileMode.ReadOnly)
@@ -12233,6 +12495,41 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    }
 +
 +    /// <summary>
++    /// Enables or disables automatic trimming of white margins around PDF pages and re-renders
++    /// the current page immediately.
++    /// </summary>
++    /// <param name="enabled">Whether white margin cropping should be enabled.</param>
++    public void SetCropMargins(bool enabled)
++    {
++        if (_disposed || _cropMargins == enabled)
++        {
++            return;
++        }
++
++        _cropMargins = enabled;
++        _pageView.SetPageBitmap(null);
++
++        lock (_cacheLock)
++        {
++            foreach (var bitmap in _cache.Values)
++            {
++                if (!bitmap.IsRecycled)
++                {
++                    bitmap.Recycle();
++                }
++
++                bitmap.Dispose();
++            }
++
++            _cache.Clear();
++            _lruOrder.Clear();
++            _displayedPageIndex = -1;
++        }
++
++        ShowPage(_currentPageIndex);
++    }
++
++    /// <summary>
 +    /// Refits the current page after a layout or rotation change.
 +    /// </summary>
 +    public void NotifyResized()
@@ -12350,6 +12647,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return existing;
 +        }
 +
++        var cropMargins = _cropMargins;
 +        Bitmap? bitmap = null;
 +        lock (_rendererLock)
 +        {
@@ -12366,7 +12664,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            page.Render(bitmap, null, null, PdfRenderMode.ForDisplay);
 +        }
 +
-+        if (_disposed || token.IsCancellationRequested)
++        if (cropMargins && !_disposed && !token.IsCancellationRequested)
++        {
++            bitmap = CropWhiteMargins(bitmap);
++        }
++
++        if (_disposed || token.IsCancellationRequested || _cropMargins != cropMargins)
 +        {
 +            if (!bitmap.IsRecycled)
 +            {
@@ -12443,6 +12746,101 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                bitmap.Dispose();
 +            }
 +        }
++    }
++
++    private static Bitmap CropWhiteMargins(Bitmap source)
++    {
++        if (source.IsRecycled || source.Width < 32 || source.Height < 32)
++        {
++            return source;
++        }
++
++        var w = source.Width;
++        var h = source.Height;
++        int[] pixels;
++        try
++        {
++            pixels = new int[w * h];
++            source.GetPixels(pixels, 0, w, 0, 0, w, h);
++        }
++        catch (OutOfMemoryException)
++        {
++            return source;
++        }
++
++        const int step = 2;
++        var minX = w;
++        var minY = h;
++        var maxX = -1;
++        var maxY = -1;
++
++        for (var y = 0; y < h; y += step)
++        {
++            var rowOffset = y * w;
++            for (var x = 0; x < w; x += step)
++            {
++                var p = pixels[rowOffset + x];
++                if (((p >> 16) & 0xFF) < 242 || ((p >> 8) & 0xFF) < 242 || (p & 0xFF) < 242)
++                {
++                    if (x < minX)
++                    {
++                        minX = x;
++                    }
++
++                    if (x > maxX)
++                    {
++                        maxX = x;
++                    }
++
++                    if (y < minY)
++                    {
++                        minY = y;
++                    }
++
++                    if (y > maxY)
++                    {
++                        maxY = y;
++                    }
++                }
++            }
++        }
++
++        if (minX > maxX || minY > maxY)
++        {
++            return source;
++        }
++
++        var padX = Math.Max(8, (int)(w * 0.025));
++        var padY = Math.Max(8, (int)(h * 0.025));
++        var cropLeft = Math.Max(0, minX - padX);
++        var cropTop = Math.Max(0, minY - padY);
++        var cropRight = Math.Min(w, maxX + step + padX);
++        var cropBottom = Math.Min(h, maxY + step + padY);
++        var cropW = cropRight - cropLeft;
++        var cropH = cropBottom - cropTop;
++
++        if (cropW < 32 || cropH < 32 || (cropW >= w * 0.94 && cropH >= h * 0.94))
++        {
++            return source;
++        }
++
++        Bitmap cropped;
++        try
++        {
++            cropped = Bitmap.CreateBitmap(source, cropLeft, cropTop, cropW, cropH);
++        }
++        catch (OutOfMemoryException)
++        {
++            return source;
++        }
++
++        if (!ReferenceEquals(cropped, source))
++        {
++            source.Recycle();
++            source.Dispose();
++        }
++
++        return cropped;
 +    }
 +
 +    private (int Width, int Height) ComputeRenderSize(int pdfWidth, int pdfHeight)
@@ -12596,8 +12994,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Lib
      /// Publish the back buffer as the newest frame.
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/BookModels.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/BookModels.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/BookModels.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/BookModels.cs	2026-12-22 21:11:00.117034042 +1100
-@@ -0,0 +1,210 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/BookModels.cs	2026-12-22 22:37:58.023361551 +1100
+@@ -0,0 +1,236 @@
 +namespace Jellyfin.Mvvm.Models;
 +
 +/// <summary>
@@ -12748,6 +13146,32 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/
 +    /// Gets or sets the reader screen brightness (-1 for system/auto, otherwise 0.02–1.0).
 +    /// </summary>
 +    public float Brightness { get; set; } = -1f;
++
++    /// <summary>
++    /// Gets or sets a value indicating whether PDF page margins should be cropped automatically.
++    /// </summary>
++    public bool PdfCropMargins { get; set; }
++
++    /// <summary>
++    /// Gets or sets a value indicating whether the reader orientation is locked to portrait.
++    /// </summary>
++    public bool LockPortrait { get; set; }
++}
++
++/// <summary>
++/// Represents the active book reading session persisted for process-death restoration.
++/// </summary>
++public sealed class ActiveBookSession
++{
++    /// <summary>
++    /// Gets the book open request.
++    /// </summary>
++    public required BookOpenRequest Request { get; init; }
++
++    /// <summary>
++    /// Gets the UTC ticks when the session was saved.
++    /// </summary>
++    public long SavedAtUtcTicks { get; init; }
 +}
 +
 +/// <summary>
@@ -12820,6 +13244,19 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/
 +/// <param name="StartSeconds">The chapter start, in seconds.</param>
 +/// <param name="Name">The chapter name, when the server has one.</param>
 +public sealed record ChapterModel(double StartSeconds, string? Name);
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ItemCardModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ItemCardModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ItemCardModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ItemCardModel.cs	2026-12-22 22:38:17.777216172 +1100
+@@ -36,6 +36,9 @@
+     private bool _isFavorite;
+ 
+     [ObservableProperty]
++    private bool _isDownloaded;
++
++    [ObservableProperty]
+     private double? _progress;
+ 
+     [ObservableProperty]
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/NavigationRouteEntry.cs	2026-12-18 00:02:58.088530613 +1100
@@ -14221,8 +14658,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/BookCacheService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/BookCacheService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/BookCacheService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/BookCacheService.cs	2026-12-22 21:11:00.126033974 +1100
-@@ -0,0 +1,440 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/BookCacheService.cs	2026-12-22 22:37:58.030361499 +1100
+@@ -0,0 +1,655 @@
 +using System.Text.Json;
 +using Jellyfin.Mvvm.Models;
 +using Microsoft.Extensions.Logging;
@@ -14234,6 +14671,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +{
 +    private const long MaxCacheBytes = 250L * 1024L * 1024L;
 +    private const string PreferencesFileName = "reader-prefs.json";
++    private const string ActiveSessionFileName = "active-book.json";
 +    private const string BookExtension = ".book";
 +
 +    private static readonly byte[] PdfMagic = "%PDF-"u8.ToArray();
@@ -14242,6 +14680,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    private readonly ILibraryService _libraryService;
 +    private readonly ILogger<BookCacheService> _logger;
 +    private readonly string _rootDir;
++    private readonly Lock _cacheIndexLock = new();
++    private readonly HashSet<Guid> _cachedIds = [];
 +
 +    /// <summary>
 +    /// Initializes a new instance of the <see cref="BookCacheService"/> class.
@@ -14256,6 +14696,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
 +            "jellyfin-avalonia",
 +            "books");
++
++        IndexCachedBooks();
 +    }
 +
 +    /// <inheritdoc />
@@ -14276,9 +14718,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +            if (existingFormat == BookFormat.Unknown)
 +            {
 +                TryDeleteFile(filePath);
++                UnmarkCached(request.ItemId);
 +                throw new NotSupportedException("Only EPUB and PDF books are supported right now.");
 +            }
 +
++            MarkCached(request.ItemId);
 +            progress?.Report(1.0);
 +            return (filePath, existingFormat);
 +        }
@@ -14310,9 +14754,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +        if (format == BookFormat.Unknown)
 +        {
 +            TryDeleteFile(filePath);
++            UnmarkCached(request.ItemId);
 +            throw new NotSupportedException("Only EPUB and PDF books are supported right now.");
 +        }
 +
++        MarkCached(request.ItemId);
 +        TryTouchFile(filePath);
 +        EnforceCacheBudget(request.ItemId);
 +        return (filePath, format);
@@ -14393,6 +14839,126 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    }
 +
 +    /// <inheritdoc />
++    public bool IsCached(Guid itemId)
++    {
++        lock (_cacheIndexLock)
++        {
++            return _cachedIds.Contains(itemId);
++        }
++    }
++
++    /// <inheritdoc />
++    public ActiveBookSession? LoadActiveSession()
++    {
++        var path = Path.Combine(_rootDir, ActiveSessionFileName);
++        if (!File.Exists(path))
++        {
++            return null;
++        }
++
++        try
++        {
++            using var stream = File.OpenRead(path);
++            using var doc = JsonDocument.Parse(stream);
++            var root = doc.RootElement;
++            if (root.ValueKind != JsonValueKind.Object)
++            {
++                return null;
++            }
++
++            if (!root.TryGetProperty("itemId", out var idProp)
++                || idProp.ValueKind != JsonValueKind.String
++                || !idProp.TryGetGuid(out var itemId)
++                || itemId == Guid.Empty)
++            {
++                return null;
++            }
++
++            var savedAtUtcTicks = ReadLong(root, "savedAtUtcTicks", 0L);
++            var title = ReadString(root, "title") ?? string.Empty;
++            var author = ReadString(root, "author");
++            var container = ReadString(root, "container");
++            var bookPath = ReadString(root, "path");
++            var serverPlayedPercentage = ReadNullableDouble(root, "serverPlayedPercentage");
++            var serverPositionTicks = ReadNullableLong(root, "serverPositionTicks");
++
++            return new ActiveBookSession
++            {
++                SavedAtUtcTicks = savedAtUtcTicks,
++                Request = new BookOpenRequest(
++                    itemId,
++                    title,
++                    author,
++                    container,
++                    bookPath,
++                    serverPlayedPercentage,
++                    serverPositionTicks,
++                    StartFromBeginning: false),
++            };
++        }
++        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
++        {
++            _logger.LogWarning(ex, "Failed to load active book session");
++            return null;
++        }
++    }
++
++    /// <inheritdoc />
++    public void SaveActiveSession(BookOpenRequest? request)
++    {
++        var path = Path.Combine(_rootDir, ActiveSessionFileName);
++        if (request is null)
++        {
++            TryDeleteFile(path);
++            return;
++        }
++
++        try
++        {
++            Directory.CreateDirectory(_rootDir);
++            var tmpPath = path + ".tmp";
++
++            using (var stream = File.Create(tmpPath))
++            using (var writer = new Utf8JsonWriter(stream))
++            {
++                writer.WriteStartObject();
++                writer.WriteNumber("savedAtUtcTicks", DateTimeOffset.UtcNow.Ticks);
++                writer.WriteString("itemId", request.ItemId);
++                writer.WriteString("title", request.Title);
++                WriteNullableString(writer, "author", request.Author);
++                WriteNullableString(writer, "container", request.Container);
++                WriteNullableString(writer, "path", request.Path);
++
++                if (request.ServerPlayedPercentage is { } pct && double.IsFinite(pct))
++                {
++                    writer.WriteNumber("serverPlayedPercentage", pct);
++                }
++                else
++                {
++                    writer.WriteNull("serverPlayedPercentage");
++                }
++
++                if (request.ServerPositionTicks is { } pos)
++                {
++                    writer.WriteNumber("serverPositionTicks", pos);
++                }
++                else
++                {
++                    writer.WriteNull("serverPositionTicks");
++                }
++
++                writer.WriteEndObject();
++            }
++
++            File.Move(tmpPath, path, overwrite: true);
++        }
++        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
++        {
++            _logger.LogWarning(ex, "Failed to save active book session for {ItemId}", request.ItemId);
++        }
++    }
++
++    /// <inheritdoc />
 +    public ReaderPreferences LoadPreferences()
 +    {
 +        var path = Path.Combine(_rootDir, PreferencesFileName);
@@ -14437,6 +15003,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +            var brightness = !float.IsFinite(rawBrightness) || rawBrightness < 0f
 +                ? -1f
 +                : Math.Clamp(rawBrightness, 0.02f, 1.0f);
++            var pdfCropMargins = ReadBool(root, "pdfCropMargins", false);
++            var lockPortrait = ReadBool(root, "lockPortrait", false);
 +
 +            return new ReaderPreferences
 +            {
@@ -14446,6 +15014,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +                MarginLevel = marginLevel,
 +                PagedMode = pagedMode,
 +                Brightness = brightness,
++                PdfCropMargins = pdfCropMargins,
++                LockPortrait = lockPortrait,
 +            };
 +        }
 +        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -14482,6 +15052,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +                    !float.IsFinite(preferences.Brightness) || preferences.Brightness < 0f
 +                        ? -1f
 +                        : Math.Clamp(preferences.Brightness, 0.02f, 1.0f));
++                writer.WriteBoolean("pdfCropMargins", preferences.PdfCropMargins);
++                writer.WriteBoolean("lockPortrait", preferences.LockPortrait);
 +                writer.WriteEndObject();
 +            }
 +
@@ -14587,6 +15159,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +
 +                TryDeleteFile(file.FullName);
 +                TryDeleteDirectory(extractDir);
++                if (!File.Exists(file.FullName) && Guid.TryParseExact(stem, "N", out var evictedId))
++                {
++                    UnmarkCached(evictedId);
++                }
++
 +                totalBytes -= fileLength;
 +            }
 +        }
@@ -14638,6 +15215,81 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +        }
 +    }
 +
++    private void IndexCachedBooks()
++    {
++        try
++        {
++            if (!Directory.Exists(_rootDir))
++            {
++                return;
++            }
++
++            foreach (var file in new DirectoryInfo(_rootDir).EnumerateFiles("*" + BookExtension))
++            {
++                if (file.Length <= 0)
++                {
++                    continue;
++                }
++
++                var name = Path.GetFileNameWithoutExtension(file.Name);
++                if (Guid.TryParseExact(name, "N", out var id))
++                {
++                    lock (_cacheIndexLock)
++                    {
++                        _cachedIds.Add(id);
++                    }
++                }
++            }
++        }
++        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
++        {
++            _logger.LogWarning(ex, "Failed to index cached books");
++        }
++    }
++
++    private void MarkCached(Guid itemId)
++    {
++        lock (_cacheIndexLock)
++        {
++            _cachedIds.Add(itemId);
++        }
++    }
++
++    private void UnmarkCached(Guid itemId)
++    {
++        lock (_cacheIndexLock)
++        {
++            _cachedIds.Remove(itemId);
++        }
++    }
++
++    private static string? ReadString(JsonElement root, string name)
++        => root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
++            ? prop.GetString()
++            : null;
++
++    private static double? ReadNullableDouble(JsonElement root, string name)
++        => root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var val) && double.IsFinite(val)
++            ? val
++            : null;
++
++    private static long? ReadNullableLong(JsonElement root, string name)
++        => root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out var val)
++            ? val
++            : null;
++
++    private static void WriteNullableString(Utf8JsonWriter writer, string name, string? value)
++    {
++        if (value is not null)
++        {
++            writer.WriteString(name, value);
++        }
++        else
++        {
++            writer.WriteNull(name);
++        }
++    }
++
 +    private static int ReadInt(JsonElement root, string name, int fallback)
 +        => root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var val)
 +            ? val
@@ -14663,6 +15315,80 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +            }
 +            : fallback;
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/CardFactory.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/CardFactory.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/CardFactory.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/CardFactory.cs	2026-12-22 22:38:17.780216150 +1100
+@@ -9,16 +9,22 @@
+ {
+     private readonly IImageUrlService _imageUrlService;
+     private readonly IPreferencesService _preferencesService;
++    private readonly IBookCacheService? _bookCacheService;
+ 
+     /// <summary>
+     /// Initializes a new instance of the <see cref="CardFactory"/> class.
+     /// </summary>
+     /// <param name="imageUrlService">The image url service.</param>
+     /// <param name="preferencesService">The preferences service.</param>
+-    public CardFactory(IImageUrlService imageUrlService, IPreferencesService preferencesService)
++    /// <param name="bookCacheService">Optional book cache service used to populate downloaded badges on book cards.</param>
++    public CardFactory(
++        IImageUrlService imageUrlService,
++        IPreferencesService preferencesService,
++        IBookCacheService? bookCacheService = null)
+     {
+         _imageUrlService = imageUrlService;
+         _preferencesService = preferencesService;
++        _bookCacheService = bookCacheService;
+     }
+ 
+     /// <summary>
+@@ -66,7 +72,15 @@
+     /// <param name="titleStyle">The title style.</param>
+     /// <returns>The card.</returns>
+     public ItemCardModel Create(BaseItemDto item, CardShape? shape = null, CardTitleStyle titleStyle = CardTitleStyle.Default)
+-        => ItemCardModel.FromItem(item, shape ?? GetDefaultShape(item), _imageUrlService, _preferencesService.UserInterface, titleStyle);
++    {
++        var card = ItemCardModel.FromItem(item, shape ?? GetDefaultShape(item), _imageUrlService, _preferencesService.UserInterface, titleStyle);
++        if (IsBookItem(item))
++        {
++            card.IsDownloaded = _bookCacheService?.IsCached(card.Id) == true;
++        }
++
++        return card;
++    }
+ 
+     /// <summary>
+     /// Create cards.
+@@ -156,4 +170,29 @@
+ 
+         return userData;
+     }
++
++    /// <summary>
++    /// Refreshes the downloaded state of book cards from the local book cache.
++    /// </summary>
++    /// <param name="cards">The cards to refresh.</param>
++    public void RefreshBookDownloadedState(IEnumerable<ItemCardModel> cards)
++    {
++        ArgumentNullException.ThrowIfNull(cards);
++
++        if (_bookCacheService is null)
++        {
++            return;
++        }
++
++        foreach (var card in cards)
++        {
++            if (card.Item is { } item && IsBookItem(item))
++            {
++                card.IsDownloaded = _bookCacheService.IsCached(card.Id);
++            }
++        }
++    }
++
++    private static bool IsBookItem(BaseItemDto item)
++        => item.Type == BaseItemDto_Type.Book || item.MediaType == BaseItemDto_MediaType.Book;
+ }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/EpubParser.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/EpubParser.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/EpubParser.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/EpubParser.cs	2026-12-22 21:11:39.844734273 +1100
@@ -15399,8 +16125,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IBookCacheService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookCacheService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IBookCacheService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookCacheService.cs	2026-12-22 21:11:00.123033996 +1100
-@@ -0,0 +1,54 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookCacheService.cs	2026-12-22 22:37:58.026361529 +1100
+@@ -0,0 +1,73 @@
 +using Jellyfin.Mvvm.Models;
 +
 +namespace Jellyfin.Mvvm.Services;
@@ -15444,6 +16170,25 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    void SaveState(Guid itemId, BookReadingState state);
 +
 +    /// <summary>
++    /// Checks whether the specified book is currently cached locally.
++    /// </summary>
++    /// <param name="itemId">The Jellyfin item identifier.</param>
++    /// <returns><c>true</c> if the book file is cached; otherwise <c>false</c>.</returns>
++    bool IsCached(Guid itemId);
++
++    /// <summary>
++    /// Loads the active book reading session persisted for process-death restoration, if any.
++    /// </summary>
++    /// <returns>The active session, or <c>null</c> if none exists or it cannot be read.</returns>
++    ActiveBookSession? LoadActiveSession();
++
++    /// <summary>
++    /// Saves or clears the active book reading session for process-death restoration.
++    /// </summary>
++    /// <param name="request">The active book open request, or <c>null</c> to clear the saved session.</param>
++    void SaveActiveSession(BookOpenRequest? request);
++
++    /// <summary>
 +    /// Loads the global reader preferences, clamping values to supported ranges.
 +    /// </summary>
 +    /// <returns>The loaded or default <see cref="ReaderPreferences"/>.</returns>
@@ -15457,8 +16202,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IBookReaderService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookReaderService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/IBookReaderService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookReaderService.cs	2026-12-22 21:11:00.129033951 +1100
-@@ -0,0 +1,22 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/IBookReaderService.cs	2026-12-22 22:37:58.033361477 +1100
+@@ -0,0 +1,27 @@
 +using Jellyfin.Mvvm.Models;
 +
 +namespace Jellyfin.Mvvm.Services;
@@ -15472,6 +16217,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    /// Gets a value indicating whether the current platform supports reading books.
 +    /// </summary>
 +    bool IsSupported { get; }
++
++    /// <summary>
++    /// Gets the currently open book request, or <c>null</c> when no book reader is active.
++    /// </summary>
++    BookOpenRequest? ActiveBook { get; }
 +
 +    /// <summary>
 +    /// Opens the specified book in the reader and completes when the reader closes.
@@ -16123,8 +16873,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
          if (viewModel is IDisposable disposable)
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs	2026-12-18 00:03:25.200294020 +1100
-@@ -0,0 +1,222 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NavigationSessionService.cs	2026-12-22 22:38:17.774216194 +1100
+@@ -0,0 +1,361 @@
 +using System.Collections.ObjectModel;
 +using System.Text.Json;
 +using Jellyfin.Mvvm.Models;
@@ -16144,6 +16894,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    private readonly IStateService _stateService;
 +    private readonly ILibraryService _libraryService;
 +    private readonly PlaybackManager _playbackManager;
++    private readonly IBookReaderService _bookReaderService;
++    private readonly IBookCacheService _bookCacheService;
 +    private readonly ILogger<NavigationSessionService> _logger;
 +    private string? _pendingSnapshotJson;
 +
@@ -16154,18 +16906,24 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    /// <param name="stateService">The state service.</param>
 +    /// <param name="libraryService">The library service.</param>
 +    /// <param name="playbackManager">The playback manager.</param>
++    /// <param name="bookReaderService">The book reader service.</param>
++    /// <param name="bookCacheService">The book cache service.</param>
 +    /// <param name="logger">The logger.</param>
 +    public NavigationSessionService(
 +        INavigationService navigationService,
 +        IStateService stateService,
 +        ILibraryService libraryService,
 +        PlaybackManager playbackManager,
++        IBookReaderService bookReaderService,
++        IBookCacheService bookCacheService,
 +        ILogger<NavigationSessionService> logger)
 +    {
 +        _navigationService = navigationService;
 +        _stateService = stateService;
 +        _libraryService = libraryService;
 +        _playbackManager = playbackManager;
++        _bookReaderService = bookReaderService;
++        _bookCacheService = bookCacheService;
 +        _logger = logger;
 +    }
 +
@@ -16196,6 +16954,25 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +            }
 +        }
 +
++        var activeBook = _bookReaderService.ActiveBook;
++        if (activeBook is null)
++        {
++            var savedSession = _bookCacheService.LoadActiveSession();
++            if (savedSession is not null)
++            {
++                var ageTicks = DateTimeOffset.UtcNow.Ticks - savedSession.SavedAtUtcTicks;
++                if (ageTicks >= 0 && ageTicks <= _maxRestoreAge.Ticks)
++                {
++                    activeBook = savedSession.Request;
++                }
++            }
++        }
++
++        if (activeBook is not null)
++        {
++            entries.Add(new NavigationRouteEntry { Route = "book", ItemId = activeBook.ItemId });
++        }
++
 +        if (entries.Count == 0 || (entries.Count == 1 && string.Equals(entries[0].Route, "home", StringComparison.Ordinal)))
 +        {
 +            return null;
@@ -16218,7 +16995,35 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +        var json = Interlocked.Exchange(ref _pendingSnapshotJson, null);
 +        if (string.IsNullOrEmpty(json))
 +        {
-+            return false;
++            var savedSession = _bookCacheService.LoadActiveSession();
++            if (savedSession is null)
++            {
++                return false;
++            }
++
++            var savedAgeTicks = DateTimeOffset.UtcNow.Ticks - savedSession.SavedAtUtcTicks;
++            if (savedAgeTicks < 0 || savedAgeTicks > _maxRestoreAge.Ticks)
++            {
++                _bookCacheService.SaveActiveSession(null);
++                return false;
++            }
++
++            try
++            {
++                await _navigationService.RestoreAsync(
++                [
++                    NavigationRestoreEntry.Create<HomeViewModel>(isRootTab: true, isCachedTab: true),
++                    NavigationRestoreEntry.Create<ItemDetailsViewModel>(savedSession.Request.ItemId),
++                ]).ConfigureAwait(true);
++
++                ReopenBookAfterRestoreAsync(savedSession.Request.ItemId, cancellationToken).SafeFireAndForget();
++                return true;
++            }
++            catch (Exception ex) when (ex is not OperationCanceledException)
++            {
++                _logger.LogWarning(ex, "Unable to restore active book session");
++                return false;
++            }
 +        }
 +
 +        NavigationSessionSnapshot? snapshot;
@@ -16249,8 +17054,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +
 +        try
 +        {
-+            var restoreEntries = new List<NavigationRestoreEntry>(snapshot.Entries.Count);
-+            for (var i = 0; i < snapshot.Entries.Count; i++)
++            Guid? bookToReopen = null;
++            var entryCount = snapshot.Entries.Count;
++            if (snapshot.Entries[entryCount - 1] is { Route: "book", ItemId: { } bookId })
++            {
++                bookToReopen = bookId;
++                entryCount--;
++            }
++
++            var restoreEntries = new List<NavigationRestoreEntry>(entryCount);
++            for (var i = 0; i < entryCount; i++)
 +            {
 +                var entry = snapshot.Entries[i];
 +                var restoreEntry = entry.Route switch
@@ -16262,7 +17075,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +                    "item" when entry.ItemId is { } itemId => NavigationRestoreEntry.Create<ItemDetailsViewModel>(itemId),
 +                    "settings" => NavigationRestoreEntry.Create<SettingsViewModel>(),
 +                    "device-profile" => NavigationRestoreEntry.Create<DeviceProfileViewModel>(),
-+                    "player" when i == snapshot.Entries.Count - 1 && entry.ItemId is { } playId => await CreatePlayerRestoreEntryAsync(entry, playId, cancellationToken).ConfigureAwait(true),
++                    "player" when i == entryCount - 1 && entry.ItemId is { } playId => await CreatePlayerRestoreEntryAsync(entry, playId, cancellationToken).ConfigureAwait(true),
 +                    _ => null,
 +                };
 +
@@ -16272,12 +17085,24 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +                }
 +            }
 +
-+            if (restoreEntries.Count == 0)
++            if (restoreEntries.Count == 0 && bookToReopen is null)
 +            {
 +                return false;
 +            }
 +
++            if (restoreEntries.Count == 0 && bookToReopen is { } fallbackBookId)
++            {
++                restoreEntries.Add(NavigationRestoreEntry.Create<HomeViewModel>(isRootTab: true, isCachedTab: true));
++                restoreEntries.Add(NavigationRestoreEntry.Create<ItemDetailsViewModel>(fallbackBookId));
++            }
++
 +            await _navigationService.RestoreAsync(restoreEntries).ConfigureAwait(true);
++
++            if (bookToReopen is { } reopenId)
++            {
++                ReopenBookAfterRestoreAsync(reopenId, cancellationToken).SafeFireAndForget();
++            }
++
 +            return true;
 +        }
 +        catch (Exception ex) when (ex is not OperationCanceledException)
@@ -16346,6 +17171,70 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +
 +        return NavigationRestoreEntry.Create<PlayerViewModel>(request);
 +    }
++
++    private async Task ReopenBookAfterRestoreAsync(Guid bookId, CancellationToken cancellationToken)
++    {
++        try
++        {
++            BookOpenRequest? request = null;
++            try
++            {
++                var item = await _libraryService.GetItemAsync(bookId, cancellationToken).ConfigureAwait(true);
++                if (item is not null)
++                {
++                    var author = item.Artists?.FirstOrDefault()
++                        ?? item.AlbumArtist
++                        ?? JoinAuthors(item);
++                    request = new BookOpenRequest(
++                        bookId,
++                        item.Name ?? string.Empty,
++                        author,
++                        item.Container,
++                        item.Path,
++                        item.UserData?.PlayedPercentage,
++                        item.UserData?.PlaybackPositionTicks,
++                        StartFromBeginning: false);
++                }
++            }
++            catch (Exception ex) when (ex is not OperationCanceledException)
++            {
++                _logger.LogDebug(ex, "Unable to refresh book metadata for {ItemId}; falling back to saved session", bookId);
++            }
++
++            if (request is null)
++            {
++                var saved = _bookCacheService.LoadActiveSession()?.Request;
++                if (saved is not null && saved.ItemId == bookId)
++                {
++                    request = saved with { StartFromBeginning = false };
++                }
++            }
++
++            if (request is null)
++            {
++                return;
++            }
++
++            await _bookReaderService.OpenBookAsync(request, cancellationToken).ConfigureAwait(true);
++        }
++        catch (OperationCanceledException)
++        {
++            // Ignored when cancelled during shutdown.
++        }
++        catch (Exception ex)
++        {
++            _logger.LogWarning(ex, "Unable to reopen book {ItemId} after restore", bookId);
++        }
++    }
++
++    private static string? JoinAuthors(BaseItemDto item)
++    {
++        var names = item.People?
++            .Where(p => p.Type == BaseItemPerson_Type.Author && !string.IsNullOrWhiteSpace(p.Name))
++            .Select(p => p.Name!)
++            .ToList();
++        return names is { Count: > 0 } ? string.Join(", ", names) : null;
++    }
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
@@ -16389,8 +17278,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullBookReaderService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullBookReaderService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/NullBookReaderService.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullBookReaderService.cs	2026-12-22 21:11:00.132033928 +1100
-@@ -0,0 +1,16 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/NullBookReaderService.cs	2026-12-22 22:37:58.036361455 +1100
+@@ -0,0 +1,19 @@
 +using Jellyfin.Mvvm.Models;
 +
 +namespace Jellyfin.Mvvm.Services;
@@ -16402,6 +17291,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +{
 +    /// <inheritdoc />
 +    public bool IsSupported => false;
++
++    /// <inheritdoc />
++    public BookOpenRequest? ActiveBook => null;
 +
 +    /// <inheritdoc />
 +    public Task OpenBookAsync(BookOpenRequest request, CancellationToken cancellationToken = default)
@@ -17150,8 +18042,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      /// </summary>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-16 18:15:50.874935916 +1100
-@@ -192,7 +192,10 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/HomeViewModel.cs	2026-12-22 22:38:17.783216128 +1100
+@@ -136,6 +136,7 @@
+     protected override async ValueTask OnReturnedAsync()
+     {
+         await base.OnReturnedAsync().ConfigureAwait(true);
++        CardFactory.RefreshBookDownloadedState(Rows.SelectMany(r => r.Items));
+         if (DateTime.UtcNow - _lastRefresh > _refreshInterval)
+         {
+             await LoadRowsAsync(refreshOnly: true).ConfigureAwait(true);
+@@ -192,7 +193,10 @@
                  try
                  {
                      var items = await r.Loader().ConfigureAwait(true);
@@ -17163,7 +18063,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  }
                  catch (Exception ex)
                  {
-@@ -213,4 +216,31 @@
+@@ -213,4 +217,32 @@
              }
          }
      }
@@ -17185,6 +18085,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +                || !string.Equals(a.Subtitle, b.Subtitle, StringComparison.Ordinal)
 +                || a.IsPlayed != b.IsPlayed
 +                || a.IsFavorite != b.IsFavorite
++                || a.IsDownloaded != b.IsDownloaded
 +                || a.Progress != b.Progress
 +                || a.UnplayedCount != b.UnplayedCount)
 +            {
@@ -17381,6 +18282,23 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      [RelayCommand]
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/LibraryViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/LibraryViewModel.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/LibraryViewModel.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/LibraryViewModel.cs	2026-12-22 22:38:17.786216106 +1100
+@@ -199,6 +199,13 @@
+         await ReloadAsync().ConfigureAwait(true);
+     }
+ 
++    /// <inheritdoc />
++    protected override async ValueTask OnReturnedAsync()
++    {
++        await base.OnReturnedAsync().ConfigureAwait(true);
++        CardFactory.RefreshBookDownloadedState(Items);
++    }
++
+     partial void OnSelectedSortChanged(OptionItem<ItemSortBy[]>? value) => ReloadAsync().SafeFireAndForget();
+ 
+     partial void OnSortDescendingChanged(bool value) => ReloadAsync().SafeFireAndForget();
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/MainViewModel.cs	2026-12-16 18:03:47.382730381 +1100
@@ -18752,7 +19670,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      [RelayCommand]
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-22 20:31:41.956583910 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SearchViewModel.cs	2026-12-22 22:38:17.790216076 +1100
 @@ -1,3 +1,4 @@
 +using System.Collections.ObjectModel;
  using System.Globalization;
@@ -18834,7 +19752,21 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      /// <inheritdoc />
      protected override ValueTask InitializeAsync(object? parameter)
      {
-@@ -88,6 +126,8 @@
+@@ -76,6 +114,13 @@
+         return ValueTask.CompletedTask;
+     }
+ 
++    /// <inheritdoc />
++    protected override async ValueTask OnReturnedAsync()
++    {
++        await base.OnReturnedAsync().ConfigureAwait(true);
++        CardFactory.RefreshBookDownloadedState(Rows.SelectMany(r => r.Items));
++    }
++
+     partial void OnSearchTextChanged(string? value) => SearchAsync(value).SafeFireAndForget();
+ 
+     private async Task SearchAsync(string? query)
+@@ -88,6 +133,8 @@
          if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
          {
              Rows.Clear();
@@ -18843,7 +19775,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              EmptyMessage = null;
              IsSearching = false;
              return;
-@@ -104,7 +144,6 @@
+@@ -104,7 +151,6 @@
                  (Strings.Strings.Search_Movies, BaseItemKind.Movie, CardShape.Poster),
                  (Strings.Strings.Search_Series, BaseItemKind.Series, CardShape.Poster),
                  (Strings.Strings.Search_Episodes, BaseItemKind.Episode, CardShape.Thumb),
@@ -18851,7 +19783,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  (Strings.Strings.Search_Albums, BaseItemKind.MusicAlbum, CardShape.Square),
                  (Strings.Strings.Search_Songs, BaseItemKind.Audio, CardShape.Square),
                  (Strings.Strings.Search_Collections, BaseItemKind.BoxSet, CardShape.Poster),
-@@ -132,7 +171,18 @@
+@@ -132,7 +178,18 @@
              cancellationToken.ThrowIfCancellationRequested();
  
              Rows.ReplaceRange(rows.Where(r => r.HasItems));

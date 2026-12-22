@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.46 |
+| Version name | 0.1.47 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,11 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Book reader polish & offline badge (0.1.47):
+  - Added PDF auto-crop margins (`Trim margins: Off / On` in `Aa`) scanning rendered pages outside `_rendererLock` to remove excess white borders with comfortable padding and stale-render cache protection.
+  - Added orientation lock toggle (`Orientation: Auto / Portrait` in `Aa`) for both EPUB and PDF, persisted in `reader-prefs.json`.
+  - Extended 1-hour process-death restoration to books (`active-book.json`, `NavigationSessionService` `"book"` route, cold relaunch redirect to `MainActivity`, cleared only on explicit close).
+  - Added a bottom-right cached/downloaded icon badge on book cards rendered directly in `CardArtwork` using an in-memory O(1) cache index refreshed on return to Home, Library, and Search.
 - Book reader startup crash fix (0.1.46): fixed a `NullPointerException` in `BookReaderActivity.OnCreate` where `SetupWindow()` accessed `Window.InsetsController` before `BuildLayout()` called `SetContentView(_root)` (when `DecorView` was still null), and added a `PeekDecorView()` guard in `ApplyImmersiveFullscreen()`.
 - ReadEra-inspired EPUB & PDF book reader (0.1.45):
   - Added full native Android book reader (`BookReaderActivity`) running in its own immersive fullscreen window with safe display-cutout padding, keep-screen-on, and per-window brightness control.
