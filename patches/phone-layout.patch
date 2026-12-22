@@ -8211,8 +8211,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	2026-12-22 21:14:09.933610185 +1100
-@@ -0,0 +1,2071 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/BookReaderActivity.cs	2026-12-22 22:17:13.986594608 +1100
+@@ -0,0 +1,2073 @@
 +using System.Globalization;
 +using Android.App;
 +using Android.Content.PM;
@@ -8369,8 +8369,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        _palette = ReaderPalettes.Get(_prefs.Theme);
 +        _activeTitle = _request.Title;
 +
-+        SetupWindow();
 +        BuildLayout();
++        SetupWindow();
 +        ApplyThemeToChrome();
 +        ApplyBrightness(_prefs.Brightness);
 +        RegisterBackCallback();
@@ -8485,19 +8485,21 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +
 +        ApplyImmersiveFullscreen();
++        _root?.RequestApplyInsets();
 +    }
 +
 +    private void ApplyImmersiveFullscreen()
 +    {
 +        var window = Window;
-+        if (window is null)
++        var decorView = window?.PeekDecorView();
++        if (window is null || decorView is null)
 +        {
 +            return;
 +        }
 +
 +        if (OperatingSystem.IsAndroidVersionAtLeast(30))
 +        {
-+            var controller = window.InsetsController;
++            var controller = decorView.WindowInsetsController ?? window.InsetsController;
 +            if (controller is not null)
 +            {
 +                controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
@@ -8513,7 +8515,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                        | SystemUiFlags.LayoutStable
 +                        | SystemUiFlags.LayoutHideNavigation
 +                        | SystemUiFlags.LayoutFullscreen;
-+            window.DecorView.SystemUiVisibility = (StatusBarVisibility)flags;
++            decorView.SystemUiVisibility = (StatusBarVisibility)flags;
 +#pragma warning restore CS0618, CA1422
 +        }
 +    }
