@@ -4124,8 +4124,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-22 17:19:24.349366264 +1100
-@@ -11,14 +11,6 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-23 00:12:12.597964515 +1100
+@@ -11,17 +11,10 @@
                     x:DataType="vm:PlayerViewModel"
                     Background="Black">
      <controls:PageView.Styles>
@@ -4138,9 +4138,14 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 -            </Setter>
 -        </Style>
          <Style Selector="Button.player">
-             <Setter Property="Background" Value="Transparent" />
+-            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Background" Value="#55000000" />
              <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
-@@ -31,12 +23,371 @@
++            <Setter Property="BorderThickness" Value="0" />
+         </Style>
+         <Style Selector="Button.player:pointerover, Button.player:focus-visible">
+             <Setter Property="Background" Value="{DynamicResource ButtonFocusedBrush}" />
+@@ -31,12 +24,394 @@
              <Setter Property="Foreground" Value="{DynamicResource OnImageDisabledBrush}" />
          </Style>
          <Style Selector="Button.player icons|FluentIcon">
@@ -4152,7 +4157,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        <Style Selector="Button.player.hero">
 +            <Setter Property="Width" Value="72" />
 +            <Setter Property="Height" Value="72" />
-+            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Background" Value="#99000000" />
++            <Setter Property="BorderBrush" Value="#38FFFFFF" />
++            <Setter Property="BorderThickness" Value="1" />
 +        </Style>
 +        <Style Selector="Button.player.hero icons|FluentIcon">
 +            <Setter Property="Width" Value="42" />
@@ -4161,7 +4168,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        <Style Selector="Button.player.transport-secondary">
 +            <Setter Property="Width" Value="54" />
 +            <Setter Property="Height" Value="54" />
-+            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Background" Value="#78000000" />
++            <Setter Property="BorderBrush" Value="#26FFFFFF" />
++            <Setter Property="BorderThickness" Value="1" />
 +        </Style>
 +        <Style Selector="Button.player.transport-secondary icons|FluentIcon">
 +            <Setter Property="Width" Value="30" />
@@ -4170,7 +4179,9 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        <Style Selector="Button.player.transport-tertiary">
 +            <Setter Property="Width" Value="44" />
 +            <Setter Property="Height" Value="44" />
-+            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Background" Value="#6E000000" />
++            <Setter Property="BorderBrush" Value="#22FFFFFF" />
++            <Setter Property="BorderThickness" Value="1" />
 +        </Style>
 +        <Style Selector="Button.player.transport-tertiary icons|FluentIcon">
 +            <Setter Property="Width" Value="24" />
@@ -4178,12 +4189,27 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        </Style>
 +        <!--  On touch phones, suppress sticky :pointerover and PageView's :focus-visible inversion; use :pressed instead.  -->
 +        <Style Selector=".compact Button.player:pointerover, .compact Button.player:focus-visible">
-+            <Setter Property="Background" Value="Transparent" />
++            <Setter Property="Background" Value="#55000000" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.player.hero:pointerover, .compact Button.player.hero:focus-visible">
++            <Setter Property="Background" Value="#99000000" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.player.transport-secondary:pointerover, .compact Button.player.transport-secondary:focus-visible">
++            <Setter Property="Background" Value="#78000000" />
++            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="RenderTransform" Value="none" />
++        </Style>
++        <Style Selector=".compact Button.player.transport-tertiary:pointerover, .compact Button.player.transport-tertiary:focus-visible">
++            <Setter Property="Background" Value="#6E000000" />
 +            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
 +            <Setter Property="RenderTransform" Value="none" />
 +        </Style>
 +        <Style Selector=".compact Button.player:pressed">
-+            <Setter Property="Background" Value="#38FFFFFF" />
++            <Setter Property="Background" Value="#B8000000" />
 +            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
 +            <Setter Property="RenderTransform" Value="scale(0.94)" />
 +        </Style>
@@ -4232,6 +4258,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        <Style Selector="Button.player-time">
 +            <Setter Property="Background" Value="Transparent" />
 +            <Setter Property="Foreground" Value="{DynamicResource OnImageBrush}" />
++            <Setter Property="BorderThickness" Value="0" />
 +            <Setter Property="Padding" Value="6,4" />
 +            <Setter Property="MinHeight" Value="32" />
 +            <Setter Property="CornerRadius" Value="{StaticResource RadiusDefault}" />
@@ -4257,7 +4284,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        </Style>
 +        <Style Selector="TextBlock#SubtitleText">
 +            <Setter Property="FontSize" Value="{DynamicResource FontSizeMd}" />
-+            <Setter Property="Foreground" Value="{DynamicResource OnBackgroundDimBrush}" />
++            <Setter Property="Foreground" Value="#E0FFFFFF" />
 +        </Style>
 +        <Style Selector="StackPanel#CenterTransport">
 +            <Setter Property="Spacing" Value="28" />
@@ -4284,7 +4311,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +
 +        <Style Selector="controls|TrickplayPreview#TrickplayView">
 +            <Setter Property="Height" Value="120" />
-+        </Style>
+         </Style>
+-        <Style Selector="Button.player.large icons|FluentIcon">
+-            <Setter Property="Width" Value="40" />
+-            <Setter Property="Height" Value="40" />
 +        <Style Selector=".compact controls|TrickplayPreview#TrickplayView">
 +            <Setter Property="Height" Value="96" />
 +        </Style>
@@ -4451,6 +4481,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +        <Style Selector="Button.panel-close">
 +            <Setter Property="Background" Value="Transparent" />
 +            <Setter Property="Foreground" Value="{DynamicResource OnBackgroundDimBrush}" />
++            <Setter Property="BorderThickness" Value="0" />
 +            <Setter Property="Padding" Value="0" />
 +            <Setter Property="MinHeight" Value="0" />
 +            <Setter Property="Width" Value="30" />
@@ -4489,10 +4520,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +            <Setter Property="ZIndex" Value="20" />
 +            <Setter Property="MinWidth" Value="280" />
 +            <Setter Property="MaxWidth" Value="420" />
-         </Style>
--        <Style Selector="Button.player.large icons|FluentIcon">
--            <Setter Property="Width" Value="40" />
--            <Setter Property="Height" Value="40" />
++        </Style>
 +        <Style Selector=".compact Border#FinishedPanel">
 +            <Setter Property="HorizontalAlignment" Value="Stretch" />
 +            <Setter Property="Margin" Value="16,0,16,0" />
@@ -4517,7 +4545,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          </Style>
      </controls:PageView.Styles>
  
-@@ -73,7 +424,7 @@
+@@ -73,7 +448,7 @@
                          IsHitTestVisible="False"
                          IsVisible="{Binding IsVideo}" />
  
@@ -4526,7 +4554,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          <Border Name="InputLayer"
                  Background="Transparent" />
  
-@@ -81,208 +432,558 @@
+@@ -81,208 +456,549 @@
                       HorizontalAlignment="Center"
                       VerticalAlignment="Center"
                       IsHitTestVisible="False"
@@ -4542,24 +4570,14 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 -            <Rectangle Fill="{DynamicResource PlayerScrimBrush}"
 -                       IsHitTestVisible="False" />
 +               IsVisible="{Binding IsOverlayVisible}">
-+            <!--  Top and bottom scrim strips only, keeping the center of the video overdraw-free  -->
-+            <Rectangle Height="108"
-+                       VerticalAlignment="Top"
-+                       IsHitTestVisible="False">
++            <!--  Full-overlay vertical scrim (zero overdraw while watching, hidden whenever controls are hidden)  -->
++            <Rectangle IsHitTestVisible="False">
 +                <Rectangle.Fill>
 +                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-+                        <GradientStop Offset="0" Color="#B0000000" />
-+                        <GradientStop Offset="1" Color="#00000000" />
-+                    </LinearGradientBrush>
-+                </Rectangle.Fill>
-+            </Rectangle>
-+            <Rectangle Height="124"
-+                       VerticalAlignment="Bottom"
-+                       IsHitTestVisible="False">
-+                <Rectangle.Fill>
-+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-+                        <GradientStop Offset="0" Color="#00000000" />
-+                        <GradientStop Offset="1" Color="#C0000000" />
++                        <GradientStop Offset="0.0" Color="#CC000000" />
++                        <GradientStop Offset="0.22" Color="#66000000" />
++                        <GradientStop Offset="0.76" Color="#66000000" />
++                        <GradientStop Offset="1.0" Color="#D6000000" />
 +                    </LinearGradientBrush>
 +                </Rectangle.Fill>
 +            </Rectangle>
@@ -4854,6 +4872,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 -                               HorizontalAlignment="Center"
 +                               VerticalAlignment="Center"
                                 Classes="caption"
++                               Foreground="#E0FFFFFF"
 +                               IsVisible="{Binding EndsAtText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                 Text="{Binding EndsAtText}" />
 -                    <TextBlock Grid.Column="2"
@@ -5231,7 +5250,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                  <SelectableTextBlock Classes="mono"
                                       FontSize="{DynamicResource FontSizeSm}"
                                       IsVisible="{Binding IsInfoOpen}"
-@@ -317,42 +1018,149 @@
+@@ -317,42 +1033,149 @@
              </DockPanel>
          </Border>
  
@@ -5412,7 +5431,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                  </StackPanel>
              </StackPanel>
          </Border>
-@@ -361,6 +1169,7 @@
+@@ -361,6 +1184,7 @@
          <Border MaxWidth="560"
                  HorizontalAlignment="Center"
                  VerticalAlignment="Center"
