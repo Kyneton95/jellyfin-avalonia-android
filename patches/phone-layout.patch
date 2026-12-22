@@ -7436,8 +7436,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-22 17:49:19.259980446 +1100
-@@ -0,0 +1,765 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-23 00:22:43.223307092 +1100
+@@ -0,0 +1,950 @@
 +using System.Globalization;
 +using Android.App;
 +using Android.Views;
@@ -7482,6 +7482,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    private long _lengthMs;
 +    private bool _disposed;
 +
++    private bool _needsSurfaceRecovery;
++    private volatile bool _isRecoveringSurface;
++    private volatile bool _resumeAfterSurfaceRecovery;
++    private long _lastKnownPositionMs;
++    private int? _selectedAudioPosition;
++    private int? _selectedSubtitlePosition;
++    private ExternalSubtitle? _loadedExternalSubtitle;
++    private float _requestedSpeed = 1f;
++
 +    private AvaloniaStretch _stretch = AvaloniaStretch.Uniform;
 +    private int _videoWidth;
 +    private int _videoHeight;
@@ -7514,7 +7523,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        _player.Paused += OnPaused;
 +        _player.EndReached += (_, _) => SetState(PlayerState.Ended);
 +        _player.EncounteredError += OnError;
-+        _player.TimeChanged += (_, _) => PositionChanged?.Invoke(this, EventArgs.Empty);
++        _player.TimeChanged += (_, _) =>
++        {
++            var t = _player.Time;
++            if (t > 0 && !_isRecoveringSurface)
++            {
++                _lastKnownPositionMs = t;
++            }
++
++            PositionChanged?.Invoke(this, EventArgs.Empty);
++        };
 +        _player.LengthChanged += (_, e) =>
 +        {
 +            _lengthMs = e.Length;
@@ -7536,7 +7554,29 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    public PlayerState State => _state;
 +
 +    /// <inheritdoc />
-+    public TimeSpan Position => _disposed ? TimeSpan.Zero : TimeSpan.FromMilliseconds(Math.Max(0, _player.Time));
++    public TimeSpan Position
++    {
++        get
++        {
++            if (_disposed)
++            {
++                return TimeSpan.Zero;
++            }
++
++            if (_isRecoveringSurface)
++            {
++                return TimeSpan.FromMilliseconds(Math.Max(0, _lastKnownPositionMs));
++            }
++
++            var t = _player.Time;
++            if (t > 0)
++            {
++                _lastKnownPositionMs = t;
++            }
++
++            return TimeSpan.FromMilliseconds(Math.Max(0, t > 0 ? t : _lastKnownPositionMs));
++        }
++    }
 +
 +    /// <inheritdoc />
 +    public TimeSpan Duration
@@ -7590,9 +7630,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    /// <inheritdoc />
 +    public float Speed
 +    {
-+        get => _disposed ? 1f : _player.Rate;
++        get => _disposed ? 1f : _requestedSpeed;
 +        set
 +        {
++            _requestedSpeed = value;
 +            if (!_disposed)
 +            {
 +                _player.SetRate(value);
@@ -7711,6 +7752,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        _request = request;
 +        _lengthMs = 0;
 +        _pendingTrackSelection = true;
++        _needsSurfaceRecovery = false;
++        _isRecoveringSurface = false;
++        _lastKnownPositionMs = (long)Math.Max(0, request.StartPosition.TotalMilliseconds);
++        _selectedAudioPosition = request.AudioTrackPosition;
++        _selectedSubtitlePosition = request.SubtitleTrackPosition;
++        _loadedExternalSubtitle = request.ExternalSubtitle;
 +
 +        AndroidVideoSurfaceHost.Instance.AttachPlayer(this, showVideo: request.IsVideo);
 +
@@ -7775,22 +7822,36 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return;
 +        }
 +
++        if (_isRecoveringSurface)
++        {
++            _resumeAfterSurfaceRecovery = true;
++            return;
++        }
++
 +        if (_state == PlayerState.Ended && _media is { } media)
 +        {
 +            Post(() => _player.Play(media), "Unable to restart playback");
 +            return;
 +        }
 +
-+        _player.SetPause(false);
++        Post(() => _player.SetPause(false), "Unable to resume playback");
 +    }
 +
 +    /// <inheritdoc />
 +    public void Pause()
 +    {
-+        if (!_disposed)
++        if (_disposed)
 +        {
-+            _player.SetPause(true);
++            return;
 +        }
++
++        if (_isRecoveringSurface)
++        {
++            _resumeAfterSurfaceRecovery = false;
++            return;
++        }
++
++        _player.SetPause(true);
 +    }
 +
 +    /// <inheritdoc />
@@ -7814,6 +7875,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +
 +        var ms = Math.Max(0, (long)position.TotalMilliseconds);
++        _lastKnownPositionMs = ms;
 +        Post(() => _player.Time = ms, "Unable to seek");
 +    }
 +
@@ -7825,6 +7887,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return;
 +        }
 +
++        _selectedAudioPosition = position;
 +        var tracks = _player.AudioTrackDescription.Where(t => t.Id >= 0).ToList();
 +        if (position >= 0 && position < tracks.Count)
 +        {
@@ -7840,6 +7903,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return;
 +        }
 +
++        _selectedSubtitlePosition = position;
++        _loadedExternalSubtitle = null;
 +        if (position is null)
 +        {
 +            _player.SetSpu(-1);
@@ -7862,6 +7927,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return;
 +        }
 +
++        _loadedExternalSubtitle = subtitle;
++        _selectedSubtitlePosition = null;
 +        _player.AddSlave(MediaSlaveType.Subtitle, subtitle.Url.AbsoluteUri, true);
 +    }
 +
@@ -7932,6 +7999,118 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                _surfacesReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 +            }
 +        }
++    }
++
++    private void HandleSurfacesDestroyed()
++    {
++        ResetSurfacesReady();
++        if (_disposed || _media is null || _request?.IsVideo != true)
++        {
++            return;
++        }
++
++        var t = _player.Time;
++        if (t > 0)
++        {
++            _lastKnownPositionMs = t;
++        }
++
++        _needsSurfaceRecovery = true;
++    }
++
++    private void HandleSurfacesCreated()
++    {
++        MarkSurfacesReady();
++        PostApplyVideoLayout();
++
++        if (!_needsSurfaceRecovery || _disposed || _media is null || _request is not { IsVideo: true })
++        {
++            return;
++        }
++
++        _needsSurfaceRecovery = false;
++        RecoverVideoSurface();
++    }
++
++    private void RecoverVideoSurface()
++    {
++        var request = _request;
++        if (request is null || _disposed)
++        {
++            return;
++        }
++
++        _resumeAfterSurfaceRecovery = _state == PlayerState.Playing || _player.IsPlaying;
++        _isRecoveringSurface = true;
++
++        Post(
++            () =>
++            {
++                try
++                {
++                    if (_disposed || !ReferenceEquals(_request, request))
++                    {
++                        return;
++                    }
++
++                    var resumeMs = Math.Max(_lastKnownPositionMs, Math.Max(0, _player.Time));
++                    var shouldResume = _resumeAfterSurfaceRecovery;
++                    var previous = _media;
++
++                    // Tear down the MediaCodec pipeline bound to the destroyed ANativeWindow surface.
++                    _player.Stop();
++
++                    if (_aWindow is { } currentWindow)
++                    {
++                        _player.SetAndroidContext(currentWindow.Handle);
++                    }
++
++                    var media = new Media(_libVlc, request.Url);
++                    media.AddOption(":http-user-agent=" + AppConstants.Identifier + "/" + AppConstants.Version);
++                    media.AddOption(":http-reconnect");
++
++                    if (resumeMs > 0)
++                    {
++                        media.AddOption(":start-time=" + (resumeMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture));
++                    }
++
++                    if (!shouldResume)
++                    {
++                        media.AddOption(":start-paused");
++                    }
++
++                    if (_selectedAudioPosition is { } audio)
++                    {
++                        media.AddOption(":audio-track=" + audio.ToString(CultureInfo.InvariantCulture));
++                    }
++
++                    if (_selectedSubtitlePosition is { } subtitle)
++                    {
++                        media.AddOption(":sub-track=" + subtitle.ToString(CultureInfo.InvariantCulture));
++                    }
++                    else
++                    {
++                        media.AddOption(":no-sub-autodetect-file");
++                    }
++
++                    _media = media;
++                    _pendingTrackSelection = true;
++                    _player.Play(media);
++                    previous?.Dispose();
++
++                    if (Math.Abs(_requestedSpeed - 1f) > 0.01f)
++                    {
++                        _player.SetRate(_requestedSpeed);
++                    }
++
++                    PostApplyVideoLayout();
++                }
++                finally
++                {
++                    _isRecoveringSurface = false;
++                }
++            },
++            "Unable to recover video surface after resume");
 +    }
 +
 +    private void OnNewVideoLayout(int width, int height, int visibleWidth, int visibleHeight, int sarNum, int sarDen)
@@ -8140,23 +8319,30 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +
 +    private void ApplyPendingTrackSelection()
 +    {
-+        var request = _request;
-+        if (request is null || !_pendingTrackSelection)
++        if (_request is null || !_pendingTrackSelection)
 +        {
 +            return;
 +        }
 +
 +        _pendingTrackSelection = false;
++        var external = _loadedExternalSubtitle;
++        var subPos = _selectedSubtitlePosition;
++        var speed = _requestedSpeed;
 +        Post(
 +            () =>
 +            {
-+                if (request.ExternalSubtitle is { } external)
++                if (external is not null)
 +                {
-+                    LoadExternalSubtitle(external);
++                    _player.AddSlave(MediaSlaveType.Subtitle, external.Url.AbsoluteUri, true);
 +                }
-+                else if (request.SubtitleTrackPosition is null)
++                else if (subPos is null)
 +                {
 +                    _player.SetSpu(-1);
++                }
++
++                if (Math.Abs(speed - 1f) > 0.01f)
++                {
++                    _player.SetRate(speed);
 +                }
 +            },
 +            "Unable to apply track selection");
@@ -8181,8 +8367,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        {
 +            if (_owner.TryGetTarget(out var player))
 +            {
-+                player.MarkSurfacesReady();
-+                player.PostApplyVideoLayout();
++                player.HandleSurfacesCreated();
 +            }
 +        }
 +
@@ -8190,7 +8375,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        {
 +            if (_owner.TryGetTarget(out var player))
 +            {
-+                player.ResetSurfacesReady();
++                player.HandleSurfacesDestroyed();
 +            }
 +        }
 +
@@ -8348,8 +8533,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-22 17:49:19.243677599 +1100
-@@ -0,0 +1,271 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-23 00:22:43.239306974 +1100
+@@ -0,0 +1,313 @@
 +using Android.App;
 +using Android.Views;
 +using Android.Widget;
@@ -8573,6 +8758,48 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            }
 +        });
 +        done.Wait(TimeSpan.FromSeconds(1));
++    }
++
++    /// <summary>
++    /// Ensures the native surface hierarchy and layout stay intact when the activity resumes from the background.
++    /// </summary>
++    /// <param name="activity">The resumed activity.</param>
++    public void OnActivityResumed(Activity activity)
++    {
++        ArgumentNullException.ThrowIfNull(activity);
++
++        FrameLayout? container;
++        AndroidSurfaceMediaPlayer? player;
++        bool visible;
++        lock (_sync)
++        {
++            if (!ReferenceEquals(_activity, activity))
++            {
++                return;
++            }
++
++            container = _videoContainer;
++            player = _activePlayer;
++            visible = _videoVisible;
++        }
++
++        if (container is null)
++        {
++            return;
++        }
++
++        var contentRoot = activity.FindViewById<ViewGroup>(global::Android.Resource.Id.Content);
++        if (contentRoot is not null)
++        {
++            var avaloniaSurface = FindSurfaceView(contentRoot, skip: container);
++            avaloniaSurface?.Holder?.SetFormat(AndroidFormat.Translucent);
++        }
++
++        if (player is not null && visible)
++        {
++            container.Visibility = ViewStates.Visible;
++            player.NotifyContainerSizeChanged(container.Width, container.Height);
++        }
 +    }
 +
 +    private bool IsCurrent(AndroidSurfaceMediaPlayer player, FrameLayout container)
@@ -12071,7 +12298,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
  </Project>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-22 17:19:24.439365588 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-23 00:22:43.250306893 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
  using Android.Content.PM;
@@ -12082,7 +12309,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
  using static Android.Content.Intent;
  
  namespace Jellyfin.Avalonia.Android;
-@@ -9,14 +12,110 @@
+@@ -9,14 +12,111 @@
  /// The main activity, launchable from both the phone and the Android TV (leanback) launcher.
  /// </summary>
  [Activity(
@@ -12141,6 +12368,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            lifecycle.NotifyForegrounded();
 +        }
 +
++        AndroidVideoSurfaceHost.Instance.OnActivityResumed(this);
 +        AndroidFullScreenService.Instance?.Reapply();
 +        AndroidBrightnessService.Instance?.Reapply();
 +    }

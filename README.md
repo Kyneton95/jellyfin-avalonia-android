@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.49 |
+| Version name | 0.1.50 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,9 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Android video surface recovery on app resume (0.1.50):
+  - Fixed black screen with audio after switching to another app and returning: `AndroidSurfaceMediaPlayer` now detects `OnSurfacesDestroyed` → `OnSurfacesCreated` and cleanly stops, rebinds `AWindow`, and reopens the active video at the exact saved position while preserving audio/subtitle tracks, external subtitles, playback speed, and play/pause state (and holding the seekbar steady during recovery).
+  - Added `AndroidVideoSurfaceHost.OnActivityResumed` (called from `MainActivity.OnResume`) to ensure Avalonia's surface stays translucent and the video container layout is refreshed on return.
 - Player overlay readability on bright scenes (0.1.49):
   - Replaced the narrow top/bottom scrim strips inside `PlayerView`'s `Overlay` with a single full-overlay vertical dark gradient (`#CC000000` → `#66000000` → `#D6000000`), adding zero overdraw while controls are hidden.
   - Added dark circular backdrops behind top-bar and centered transport buttons (`Play`/`Pause`, skip, prev/next) with subtle hairline rings on the transport buttons and fixed `.compact` touch states so they keep their dark backing.
