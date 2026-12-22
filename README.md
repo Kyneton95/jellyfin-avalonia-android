@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.47 |
+| Version name | 0.1.48 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,13 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Visual polish, emerald book tick & live Theme/Accent picker (0.1.48):
+  - Replaced the cached book download-arrow icon with a compact emerald-green checkmark badge in `CardArtwork` (clearly distinct from the cyan finished tick at top-right).
+  - Cleaned up the top navigation bar (`Home` / `Search` / `Discover`) with transparent inactive tabs, crisp translucent active pill, and dark-glass secondary buttons with subtle hairline rims.
+  - Replaced harsh white default info chips on details pages with frosted dark-glass chips and subtle borders (`JellyfinConverters.ChipBorder`).
+  - Replaced the flat `55%` backdrop wash with a vertical gradient scrim so top artwork breathes and shelves/synopses sit over a rich fade.
+  - Updated card frames (`CornerRadius: 12`, subtle hairline rim), `SeerrRequestSheet` (`CornerRadius: 14`), and the default **Midnight** OLED base (`#0A0D12`).
+  - Added live **Theme** (`Midnight`, `AMOLED Black`, `Soft Slate`) and **Accent color** (`Cyan`, `Purple`, `Emerald`, `Amber`) pickers in Settings (`AppThemeApplier`, `CardArtwork.InvalidateThemeBrushes()`, and `PreferencesService.LoadAsync()` notification on cold start).
 - Book reader polish & offline badge (0.1.47):
   - Added PDF auto-crop margins (`Trim margins: Off / On` in `Aa`) scanning rendered pages outside `_rendererLock` to remove excess white borders with comfortable padding and stale-render cache protection.
   - Added orientation lock toggle (`Orientation: Auto / Portrait` in `Aa`) for both EPUB and PDF, persisted in `reader-prefs.json`.
