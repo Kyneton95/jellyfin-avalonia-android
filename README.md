@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.42 |
+| Version name | 0.1.43 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,11 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Native Android hardware video surface, crash hardening & crash log viewer (0.1.43):
+  - Switched Android video playback from software `vmem` (`RV32` CPU buffers + `WriteableBitmap` copies) to libVLC's native `AWindow` + hardware `SurfaceView` (`AndroidSurfaceMediaPlayer`, `AndroidVideoSurfaceHost`, `AndroidVideoViewFactory`) behind Avalonia's transparent surface, enabling zero-copy `MediaCodec` hardware decoding and proper overlay/subtitle layering.
+  - Added `ICrashLogService` / `FileCrashLogService` hooked to `AppDomain`, `AndroidEnvironment`, and `TaskScheduler` unhandled exception events, viewable and clearable under Settings → About when a crash has occurred.
+  - Hardened episode transitions by explicitly calling `_player.Stop()` before starting new media while playing, locking `VideoFrameBuffer.GetBackBuffer()`, and guarding `PlayNextNowAsync` / `SkipSegment` against rapid double-taps.
+  - Bound `IsIndeterminate="{Binding IsBuffering}"` on the player spinner so it does not animate while hidden.
 - Android background state restoration & detail actions placement (0.1.42):
   - Persisted lightweight navigation breadcrumbs (`NavigationSessionSnapshot` with `SavedAtUtcTicks`, active tab, stack routes, and player item/position/stream metadata) via `MainActivity.OnSaveInstanceState` / `OnCreate` with `AlwaysRetainTaskState = true` so switching away or OS process death restores your exact page for up to **1 hour** instead of resetting to Home.
   - Restoring into `PlayerViewModel` fetches the item (and series episode queue when applicable) and opens paused (`StartPaused` + LibVLC `:start-paused`, without applying resume rewind or stealing audio focus) at the saved timestamp with the overlay ready.

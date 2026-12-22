@@ -2598,8 +2598,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Res
      </DataTemplate>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-18 00:03:25.205293977 +1100
-@@ -29,6 +29,11 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/ServiceCollectionExtensions.cs	2026-12-22 17:18:40.437696479 +1100
+@@ -29,7 +29,13 @@
          services.AddSdkClients();
  
          services.TryAddSingleton<IApplicationService, ApplicationService>();
@@ -2609,9 +2609,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
 +        services.TryAddSingleton<IBrightnessService, NullBrightnessService>();
 +        services.TryAddSingleton<ISystemVolumeService, NullSystemVolumeService>();
          services.TryAddSingleton<ISettingsService, FileSettingsService>();
++        services.TryAddSingleton<ICrashLogService, FileCrashLogService>();
          services.TryAddSingleton<IDeviceInfo, DefaultDeviceInfo>();
          services.TryAddSingleton<IPlatformDefaults, DefaultPlatformDefaults>();
-@@ -41,6 +46,7 @@
+         services.TryAddSingleton<IPlayerBackend, UnsupportedPlayerBackend>();
+@@ -41,6 +47,7 @@
          services.AddSingleton<INotificationService>(s => s.GetRequiredService<NotificationService>());
  
          services.AddSingleton<INavigationService, NavigationService>();
@@ -2619,7 +2621,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
          services.AddSingleton<IAuthenticationService, AuthenticationService>();
          services.AddSingleton<ILibraryService, LibraryService>();
          services.AddSingleton<IStateService, StateService>();
-@@ -49,6 +55,8 @@
+@@ -49,6 +56,8 @@
          services.AddSingleton<IImageUrlService, ImageUrlService>();
          services.AddSingleton<IImageBlurHashService, ImageBlurHashService>();
          services.AddSingleton<IBackdropService, BackdropService>();
@@ -2652,6 +2654,97 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Ser
 +
 +    /// <inheritdoc />
 +    public void NotifyForegrounded() => Foregrounded?.Invoke(this, EventArgs.Empty);
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/FileCrashLogService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/FileCrashLogService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/FileCrashLogService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/FileCrashLogService.cs	2026-12-22 17:18:40.426696562 +1100
+@@ -0,0 +1,87 @@
++using System.Globalization;
++using Jellyfin.Mvvm.Services;
++
++namespace Jellyfin.Avalonia.Services;
++
++/// <summary>
++/// Persists the most recent unhandled exception to local application storage.
++/// </summary>
++public sealed class FileCrashLogService : ICrashLogService
++{
++    private const int MaxReportLength = 16384;
++
++    private static string LogPath => Path.Join(
++        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
++        AppConstants.Identifier,
++        "logs",
++        "last-crash.txt");
++
++    /// <summary>
++    /// Records an unhandled exception on a best-effort basis without throwing.
++    /// </summary>
++    /// <param name="source">The exception source identifier.</param>
++    /// <param name="exception">The captured exception, if available.</param>
++    public static void Record(string source, Exception? exception)
++    {
++        try
++        {
++            var path = LogPath;
++            var directory = Path.GetDirectoryName(path);
++            if (!string.IsNullOrEmpty(directory))
++            {
++                Directory.CreateDirectory(directory);
++            }
++
++            var message = string.Create(
++                CultureInfo.InvariantCulture,
++                $"[{DateTimeOffset.UtcNow:O}] v{AppConstants.Version} ({source}){Environment.NewLine}{exception}");
++            if (message.Length > MaxReportLength)
++            {
++                message = message[..MaxReportLength];
++            }
++
++            File.WriteAllText(path, message);
++        }
++        catch
++        {
++            // Never throw from a crash handler.
++        }
++    }
++
++    /// <inheritdoc />
++    public string? ReadLastCrash()
++    {
++        try
++        {
++            var path = LogPath;
++            if (!File.Exists(path))
++            {
++                return null;
++            }
++
++            var text = File.ReadAllText(path).Trim();
++            return text.Length > 0 ? text : null;
++        }
++        catch
++        {
++            return null;
++        }
++    }
++
++    /// <inheritdoc />
++    public void ClearLastCrash()
++    {
++        try
++        {
++            var path = LogPath;
++            if (File.Exists(path))
++            {
++                File.Delete(path);
++            }
++        }
++        catch
++        {
++            // Ignore IO errors when clearing the crash log.
++        }
++    }
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IBrightnessService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Services/IBrightnessService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Services/IBrightnessService.cs	1970-01-01 10:00:00.000000000 +1000
@@ -3563,7 +3656,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-16 14:25:56.326072093 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml	2026-12-22 17:19:24.349366264 +1100
 @@ -11,14 +11,6 @@
                     x:DataType="vm:PlayerViewModel"
                     Background="Black">
@@ -3965,8 +4058,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          <Border Name="InputLayer"
                  Background="Transparent" />
  
-@@ -84,205 +435,555 @@
-                      IsIndeterminate="True"
+@@ -81,208 +432,558 @@
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      IsHitTestVisible="False"
+-                     IsIndeterminate="True"
++                     IsIndeterminate="{Binding IsBuffering}"
                       IsVisible="{Binding IsBuffering}" />
  
 -        <!--  Controls overlay  -->
@@ -4857,7 +4954,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
              <StackPanel Spacing="16">
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-16 13:35:01.532602430 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/PlayerView.axaml.cs	2026-12-22 17:19:24.361366174 +1100
 @@ -1,6 +1,8 @@
  using System.ComponentModel;
 +using System.Globalization;
@@ -4875,7 +4972,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  using Jellyfin.Mvvm.Strings;
  using Jellyfin.Mvvm.ViewModels;
  using Microsoft.Extensions.DependencyInjection;
-@@ -22,9 +25,25 @@
+@@ -22,16 +25,49 @@
  /// </summary>
  public partial class PlayerView : PageView
  {
@@ -4901,9 +4998,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      private PlayerViewModel? _viewModel;
      private IMediaPlayer? _attachedPlayer;
      private PlaybackManager? _subscribedManager;
-@@ -32,6 +51,21 @@
+     private IDisposable? _sleepInhibition;
      private MainView? _transparentShell;
      private IBrush? _shellBackground;
++    private TopLevel? _transparentTopLevel;
++    private IBrush? _topLevelBackground;
      private bool? _pausedBeforeClick;
 +    private bool _updatingVolumeUi;
 +
@@ -4923,7 +5022,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerView"/> class.
-@@ -41,16 +75,54 @@
+@@ -41,16 +77,54 @@
          InitializeComponent();
          _videoViewFactory = App.Services.GetRequiredService<IVideoViewFactory>();
          _fullScreenService = App.Services.GetRequiredService<IFullScreenService>();
@@ -4979,7 +5078,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          SeekSlider.AddHandler(PointerPressedEvent, (_, _) => _viewModel?.BeginSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerReleasedEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Tunnel, handledEventsToo: true);
          SeekSlider.AddHandler(PointerCaptureLostEvent, (_, _) => _viewModel?.EndSeek(), RoutingStrategies.Bubble, handledEventsToo: true);
-@@ -71,6 +143,7 @@
+@@ -71,6 +145,7 @@
          if (_viewModel is not null)
          {
              _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -4987,7 +5086,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          }
  
          UpdateCursor();
-@@ -87,8 +160,14 @@
+@@ -87,8 +162,14 @@
          base.OnAttachedToVisualTree(e);
          SubscribeManager();
          UpdateTransparency();
@@ -5003,7 +5102,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
  
          try
          {
-@@ -106,19 +185,44 @@
+@@ -106,19 +187,44 @@
      protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
      {
          // The manager is a singleton, a subscription left behind would keep this page alive.
@@ -5052,7 +5151,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      }
  
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-@@ -130,6 +234,7 @@
+@@ -130,6 +236,7 @@
                  if (_subscribedManager is not null)
                  {
                      AttachPlayer(_subscribedManager.Player);
@@ -5060,7 +5159,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                  }
              });
          }
-@@ -159,11 +264,29 @@
+@@ -159,11 +266,29 @@
      private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
      {
          if (e.PropertyName is nameof(PlayerViewModel.IsVideo) or nameof(PlayerViewModel.IsOverlayVisible) or nameof(PlayerViewModel.IsMenuOpen)
@@ -5091,7 +5190,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          switch (e.PropertyName)
          {
              case nameof(PlayerViewModel.ZoomMode):
-@@ -171,26 +294,70 @@
+@@ -171,26 +296,70 @@
                  break;
              case nameof(PlayerViewModel.IsVideo):
                  UpdateTransparency();
@@ -5104,16 +5203,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
 +                // Re-apply once playback really starts, in case the first frame appeared before the window
 +                // had focus and the system bars ignored the earlier hide.
 +                EnterImmersiveForVideo();
-                 break;
--            case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
--                Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
++                break;
 +            case nameof(PlayerViewModel.IsNextUpVisible) when useDirectionalFocus && _viewModel?.IsNextUpVisible == true:
 +                Dispatcher.UIThread.Post(() => NextUpPlayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
                  break;
--            case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
+-            case nameof(PlayerViewModel.IsNextUpVisible) when _viewModel?.IsNextUpVisible == true:
+-                Dispatcher.UIThread.Post(() => PlayNextButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
 +            case nameof(PlayerViewModel.IsFinishedVisible) when useDirectionalFocus && _viewModel?.IsFinishedVisible == true:
 +                Dispatcher.UIThread.Post(() => ReplayButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
-+                break;
+                 break;
+-            case nameof(PlayerViewModel.HasPlaybackError) when _viewModel?.HasPlaybackError == true:
 +            case nameof(PlayerViewModel.IsInterruptedVisible) when useDirectionalFocus && _viewModel?.IsInterruptedVisible == true:
 +                Dispatcher.UIThread.Post(() => RetryButton.Focus(NavigationMethod.Directional), DispatcherPriority.Background);
 +                break;
@@ -5169,7 +5268,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      private void AttachPlayer(IMediaPlayer? player)
      {
          if (ReferenceEquals(player, _attachedPlayer))
-@@ -217,8 +384,26 @@
+@@ -217,8 +386,26 @@
      }
  
      /// <summary>
@@ -5197,7 +5296,36 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      private void UpdateTransparency()
      {
          var transparent = _videoViewFactory.RendersBehindContent && _viewModel?.IsVideo == true && this.IsAttachedToVisualTree();
-@@ -252,10 +437,19 @@
+@@ -236,6 +423,13 @@
+             _shellBackground = shell.Background;
+             shell.Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+         }
++
++        if (_transparentTopLevel is null && TopLevel.GetTopLevel(this) is { } topLevel)
++        {
++            _transparentTopLevel = topLevel;
++            _topLevelBackground = topLevel.Background;
++            topLevel.Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
++        }
+     }
+ 
+     private void RestoreShellBackground()
+@@ -244,6 +438,14 @@
+         {
+             _transparentShell.Background = _shellBackground;
+             _transparentShell = null;
++            _shellBackground = null;
++        }
++
++        if (_transparentTopLevel is not null)
++        {
++            _transparentTopLevel.Background = _topLevelBackground;
++            _transparentTopLevel = null;
++            _topLevelBackground = null;
+         }
+     }
+ 
+@@ -252,10 +454,19 @@
      /// </summary>
      private void UpdateCursor()
      {
@@ -5218,7 +5346,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
      private void FocusMenu()
      {
          var first = MenuItems.GetVisualDescendants().OfType<Button>().FirstOrDefault();
-@@ -271,15 +465,352 @@
+@@ -271,15 +482,352 @@
          }
      }
  
@@ -5573,7 +5701,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          {
              _viewModel.CloseMenuCommand.Execute(null);
          }
-@@ -300,17 +831,16 @@
+@@ -300,17 +848,16 @@
  
      private void OnInputDoubleTapped(object? sender, TappedEventArgs e)
      {
@@ -5600,7 +5728,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          }
  
          _pausedBeforeClick = null;
-@@ -344,6 +874,23 @@
+@@ -344,6 +891,23 @@
              return;
          }
  
@@ -5624,7 +5752,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
          switch (e.Key)
          {
              case Key.MediaPlayPause or Key.Pause or Key.Play:
-@@ -369,17 +916,18 @@
+@@ -369,17 +933,18 @@
          }
  
          // When the controls are hidden the remote controls playback directly, like the Android TV client.
@@ -5646,7 +5774,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                      e.Handled = true;
                      return;
                  case Key.Space:
-@@ -418,7 +966,5 @@
+@@ -418,7 +983,5 @@
  
              e.Handled = true;
          }
@@ -5753,7 +5881,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                       VerticalAlignment="Top"
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SettingsView.axaml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-12-16 12:29:57.830214275 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia/Views/SettingsView.axaml	2026-12-22 17:18:40.475696193 +1100
 @@ -1,4 +1,4 @@
 -﻿<controls:PageView x:Class="Jellyfin.Avalonia.Views.SettingsView"
 +<controls:PageView x:Class="Jellyfin.Avalonia.Views.SettingsView"
@@ -6028,6 +6156,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia/Vie
                            ItemsSource="{Binding WatchedOptions}"
                            SelectedItem="{Binding WatchedIndicator}" />
              </Grid>
+@@ -473,6 +492,21 @@
+                        Text="{Binding ServerText}" />
+             <TextBlock Classes="caption"
+                        Text="{Binding UserText}" />
++            <StackPanel Margin="0,16,0,0"
++                        IsVisible="{Binding HasLastCrash}"
++                        Spacing="8">
++                <TextBlock Classes="h3"
++                           Text="{x:Static strings:Strings.Settings_LastCrash}" />
++                <TextBox MaxHeight="220"
++                         FontFamily="monospace"
++                         FontSize="{DynamicResource FontSizeXs}"
++                         IsReadOnly="True"
++                         Text="{Binding LastCrashText}"
++                         TextWrapping="Wrap" />
++                <Button HorizontalAlignment="Left"
++                        Command="{Binding ClearCrashLogCommand}"
++                        Content="{x:Static strings:Strings.Settings_ClearCrashLog}" />
++            </StackPanel>
+         </StackPanel>
+     </ScrollViewer>
+ </controls:PageView>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidAudioFocusService.cs	2026-12-09 01:14:22.702394934 +1100
@@ -6548,6 +6698,45 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidPlayerBackend.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidPlayerBackend.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidPlayerBackend.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidPlayerBackend.cs	2026-12-22 17:19:24.413365783 +1100
+@@ -1,5 +1,6 @@
+ using Jellyfin.Avalonia.Android.Profile;
+ using Jellyfin.Avalonia.LibVlc;
++using Jellyfin.Mvvm.Playback;
+ using Jellyfin.Mvvm.Playback.Profile;
+ using Jellyfin.Mvvm.Preferences;
+ using Microsoft.Extensions.Logging;
+@@ -12,6 +13,7 @@
+ /// </summary>
+ internal sealed class AndroidPlayerBackend : LibVlcPlayerBackend
+ {
++    private readonly ILoggerFactory _loggerFactory;
+     private readonly ILogger<AndroidPlayerBackend> _logger;
+     private readonly Dictionary<bool, MediaCapabilities> _cache = [];
+ 
+@@ -22,11 +24,19 @@
+     public AndroidPlayerBackend(ILoggerFactory loggerFactory)
+         : base(loggerFactory)
+     {
++        _loggerFactory = loggerFactory;
+         _logger = loggerFactory.CreateLogger<AndroidPlayerBackend>();
+     }
+ 
+     /// <inheritdoc />
+-    public override string Name => "libVLC (MediaCodec)";
++    public override string Name => "libVLC (MediaCodec Surface)";
++
++    /// <inheritdoc />
++    public override IMediaPlayer CreatePlayer(PlaybackPreferences preferences)
++    {
++        ArgumentNullException.ThrowIfNull(preferences);
++        return new AndroidSurfaceMediaPlayer(GetLibVlc(preferences), _loggerFactory.CreateLogger<AndroidSurfaceMediaPlayer>(), preferences.HardwareDecodingEnabled);
++    }
+ 
+     /// <inheritdoc />
+     public override MediaCapabilities GetCapabilities(PlaybackPreferences preferences)
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidScreenAwakeService.cs	2026-12-08 18:32:59.535185028 +1100
@@ -6615,6 +6804,775 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                window.ClearFlags(WindowManagerFlags.KeepScreenOn);
 +            }
 +        });
++    }
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-22 17:19:24.385365993 +1100
+@@ -0,0 +1,765 @@
++using System.Globalization;
++using Android.App;
++using Android.Views;
++using Android.Widget;
++using Jellyfin.Avalonia.LibVlc;
++using Jellyfin.Mvvm.Playback;
++using LibVLCSharp.Shared;
++using Microsoft.Extensions.Logging;
++using Org.Videolan.Libvlc;
++using AvaloniaStretch = Avalonia.Media.Stretch;
++using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
++
++namespace Jellyfin.Avalonia.Android;
++
++#pragma warning disable CA2213 // The player, AWindow, and media are disposed asynchronously in Dispose.
++
++/// <summary>
++/// Android <see cref="IMediaPlayer"/> rendering through libVLC's native <see cref="AWindow"/> and hardware <see cref="SurfaceView"/>.
++/// </summary>
++internal sealed class AndroidSurfaceMediaPlayer : IMediaPlayer
++{
++    private readonly LibVLC _libVlc;
++    private readonly VlcMediaPlayer _player;
++    private readonly ILogger _logger;
++    private readonly SurfaceCallbackHandler _callbackHandler;
++    private readonly Lock _queueLock = new();
++    private readonly Lock _surfaceLock = new();
++    private Task _queueTail = Task.CompletedTask;
++
++    private Activity? _activity;
++    private FrameLayout? _container;
++    private SurfaceView? _videoSurface;
++    private SurfaceView? _subtitlesSurface;
++    private AWindow? _aWindow;
++    private TaskCompletionSource<bool> _surfacesReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
++    private bool _isAttached;
++
++    private Media? _media;
++    private MediaLoadRequest? _request;
++    private bool _pendingTrackSelection;
++    private PlayerState _state;
++    private long _lengthMs;
++    private bool _disposed;
++
++    private AvaloniaStretch _stretch = AvaloniaStretch.Uniform;
++    private int _videoWidth;
++    private int _videoHeight;
++    private int _videoVisibleWidth;
++    private int _videoVisibleHeight;
++    private int _sarNum;
++    private int _sarDen;
++
++    /// <summary>
++    /// Initializes a new instance of the <see cref="AndroidSurfaceMediaPlayer"/> class.
++    /// </summary>
++    /// <param name="libVlc">The shared libVLC instance.</param>
++    /// <param name="logger">The logger.</param>
++    /// <param name="hardwareDecoding">Whether hardware decoding is enabled.</param>
++    public AndroidSurfaceMediaPlayer(LibVLC libVlc, ILogger logger, bool hardwareDecoding)
++    {
++        _libVlc = libVlc;
++        _logger = logger;
++        _callbackHandler = new SurfaceCallbackHandler(this);
++        _player = new VlcMediaPlayer(libVlc)
++        {
++            EnableHardwareDecoding = hardwareDecoding,
++            EnableKeyInput = false,
++            EnableMouseInput = false,
++        };
++
++        _player.Opening += (_, _) => SetState(PlayerState.Opening);
++        _player.Buffering += OnBuffering;
++        _player.Playing += OnPlaying;
++        _player.Paused += OnPaused;
++        _player.EndReached += (_, _) => SetState(PlayerState.Ended);
++        _player.EncounteredError += OnError;
++        _player.TimeChanged += (_, _) => PositionChanged?.Invoke(this, EventArgs.Empty);
++        _player.LengthChanged += (_, e) =>
++        {
++            _lengthMs = e.Length;
++            PositionChanged?.Invoke(this, EventArgs.Empty);
++        };
++        _player.ESAdded += OnElementaryStreamAdded;
++    }
++
++    /// <inheritdoc />
++    public event EventHandler? StateChanged;
++
++    /// <inheritdoc />
++    public event EventHandler? PositionChanged;
++
++    /// <inheritdoc />
++    public event EventHandler<string>? ErrorOccurred;
++
++    /// <inheritdoc />
++    public PlayerState State => _state;
++
++    /// <inheritdoc />
++    public TimeSpan Position => _disposed ? TimeSpan.Zero : TimeSpan.FromMilliseconds(Math.Max(0, _player.Time));
++
++    /// <inheritdoc />
++    public TimeSpan Duration
++    {
++        get
++        {
++            if (_disposed)
++            {
++                return TimeSpan.Zero;
++            }
++
++            var length = _lengthMs > 0 ? _lengthMs : _player.Length;
++            if (length > 0)
++            {
++                return TimeSpan.FromMilliseconds(length);
++            }
++
++            return _request?.Duration ?? TimeSpan.Zero;
++        }
++    }
++
++    /// <inheritdoc />
++    public bool CanSeek => !_disposed && _player.IsSeekable;
++
++    /// <inheritdoc />
++    public int Volume
++    {
++        get => _disposed ? 0 : _player.Volume;
++        set
++        {
++            if (!_disposed)
++            {
++                _player.Volume = Math.Clamp(value, 0, 100);
++            }
++        }
++    }
++
++    /// <inheritdoc />
++    public bool IsMuted
++    {
++        get => !_disposed && _player.Mute;
++        set
++        {
++            if (!_disposed)
++            {
++                _player.Mute = value;
++            }
++        }
++    }
++
++    /// <inheritdoc />
++    public float Speed
++    {
++        get => _disposed ? 1f : _player.Rate;
++        set
++        {
++            if (!_disposed)
++            {
++                _player.SetRate(value);
++            }
++        }
++    }
++
++    /// <summary>
++    /// Attaches libVLC's <see cref="AWindow"/> to the host's native video and subtitle surfaces on the Android UI thread.
++    /// </summary>
++    /// <param name="activity">The active activity.</param>
++    /// <param name="container">The container hosting the surfaces.</param>
++    /// <param name="videoSurface">The video surface view.</param>
++    /// <param name="subtitlesSurface">The subtitle surface view.</param>
++    public void AttachToHost(Activity activity, FrameLayout container, SurfaceView videoSurface, SurfaceView subtitlesSurface)
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        if (_isAttached && ReferenceEquals(_videoSurface, videoSurface) && ReferenceEquals(_subtitlesSurface, subtitlesSurface))
++        {
++            ApplyVideoLayout();
++            return;
++        }
++
++        DetachFromHost();
++
++        _activity = activity;
++        _container = container;
++        _videoSurface = videoSurface;
++        _subtitlesSurface = subtitlesSurface;
++
++        var aWindow = new AWindow(_callbackHandler);
++        aWindow.SetVideoView(videoSurface);
++        aWindow.SetSubtitlesView(subtitlesSurface);
++        aWindow.AttachViews(_callbackHandler);
++        _aWindow = aWindow;
++        _isAttached = true;
++
++        _player.SetAndroidContext(aWindow.Handle);
++        if (container.Width > 0 && container.Height > 0)
++        {
++            ApplyVideoLayout();
++        }
++
++        if (videoSurface.Holder?.Surface?.IsValid == true)
++        {
++            MarkSurfacesReady();
++        }
++    }
++
++    /// <summary>
++    /// Detaches libVLC's <see cref="AWindow"/> from the native surfaces.
++    /// </summary>
++    public void DetachFromHost()
++    {
++        var aWindow = _aWindow;
++        _aWindow = null;
++        _isAttached = false;
++        _activity = null;
++        _container = null;
++        _videoSurface = null;
++        _subtitlesSurface = null;
++
++        ResetSurfacesReady();
++
++        if (aWindow is not null)
++        {
++            try
++            {
++                if (aWindow.AreViewsAttached())
++                {
++                    aWindow.DetachViews();
++                }
++            }
++            catch (Exception ex)
++            {
++                _logger.LogDebug(ex, "Error detaching AWindow views");
++            }
++
++            aWindow.Dispose();
++        }
++    }
++
++    /// <summary>
++    /// Updates the requested video scaling mode.
++    /// </summary>
++    /// <param name="stretch">The stretch mode.</param>
++    public void SetStretch(AvaloniaStretch stretch)
++    {
++        _stretch = stretch;
++        PostApplyVideoLayout();
++    }
++
++    /// <summary>
++    /// Notifies the player that the host container size changed.
++    /// </summary>
++    /// <param name="width">The new container width in pixels.</param>
++    /// <param name="height">The new container height in pixels.</param>
++    public void NotifyContainerSizeChanged(int width, int height)
++    {
++        if (width > 0 && height > 0)
++        {
++            PostApplyVideoLayout();
++        }
++    }
++
++    /// <inheritdoc />
++    public async ValueTask LoadAsync(MediaLoadRequest request, CancellationToken cancellationToken = default)
++    {
++        ArgumentNullException.ThrowIfNull(request);
++        ObjectDisposedException.ThrowIf(_disposed, this);
++
++        _request = request;
++        _lengthMs = 0;
++        _pendingTrackSelection = true;
++
++        AndroidVideoSurfaceHost.Instance.AttachPlayer(this, showVideo: request.IsVideo);
++
++        var media = new Media(_libVlc, request.Url);
++        media.AddOption(":http-user-agent=" + AppConstants.Identifier + "/" + AppConstants.Version);
++        media.AddOption(":http-reconnect");
++
++        if (request.StartPosition > TimeSpan.Zero)
++        {
++            media.AddOption(":start-time=" + request.StartPosition.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
++        }
++
++        if (request.StartPaused)
++        {
++            media.AddOption(":start-paused");
++        }
++
++        if (request.AudioTrackPosition is { } audio)
++        {
++            media.AddOption(":audio-track=" + audio.ToString(CultureInfo.InvariantCulture));
++        }
++
++        if (request.SubtitleTrackPosition is { } subtitle)
++        {
++            media.AddOption(":sub-track=" + subtitle.ToString(CultureInfo.InvariantCulture));
++        }
++        else
++        {
++            media.AddOption(":no-sub-autodetect-file");
++        }
++
++        var previous = _media;
++        _media = media;
++
++        if (request.IsVideo)
++        {
++            await WaitForSurfacesAsync(cancellationToken).ConfigureAwait(false);
++        }
++
++        await Enqueue(() =>
++        {
++            if (previous is not null)
++            {
++                // Flush and release the active MediaCodec pipeline before opening the next item.
++                _player.Stop();
++            }
++
++            if (!cancellationToken.IsCancellationRequested)
++            {
++                _player.Play(media);
++            }
++
++            previous?.Dispose();
++        }).ConfigureAwait(false);
++    }
++
++    /// <inheritdoc />
++    public void Play()
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        if (_state == PlayerState.Ended && _media is { } media)
++        {
++            Post(() => _player.Play(media), "Unable to restart playback");
++            return;
++        }
++
++        _player.SetPause(false);
++    }
++
++    /// <inheritdoc />
++    public void Pause()
++    {
++        if (!_disposed)
++        {
++            _player.SetPause(true);
++        }
++    }
++
++    /// <inheritdoc />
++    public void Stop()
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        Post(_player.Stop, "Unable to stop playback");
++        SetState(PlayerState.Idle);
++    }
++
++    /// <inheritdoc />
++    public void Seek(TimeSpan position)
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        var ms = Math.Max(0, (long)position.TotalMilliseconds);
++        Post(() => _player.Time = ms, "Unable to seek");
++    }
++
++    /// <inheritdoc />
++    public void SelectAudioTrack(int position)
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        var tracks = _player.AudioTrackDescription.Where(t => t.Id >= 0).ToList();
++        if (position >= 0 && position < tracks.Count)
++        {
++            _player.SetAudioTrack(tracks[position].Id);
++        }
++    }
++
++    /// <inheritdoc />
++    public void SelectSubtitleTrack(int? position)
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        if (position is null)
++        {
++            _player.SetSpu(-1);
++            return;
++        }
++
++        var tracks = _player.SpuDescription.Where(t => t.Id >= 0).ToList();
++        if (position >= 0 && position < tracks.Count)
++        {
++            _player.SetSpu(tracks[position.Value].Id);
++        }
++    }
++
++    /// <inheritdoc />
++    public void LoadExternalSubtitle(ExternalSubtitle subtitle)
++    {
++        ArgumentNullException.ThrowIfNull(subtitle);
++        if (_disposed)
++        {
++            return;
++        }
++
++        _player.AddSlave(MediaSlaveType.Subtitle, subtitle.Url.AbsoluteUri, true);
++    }
++
++    /// <inheritdoc />
++    public void Dispose()
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        _disposed = true;
++        var media = _media;
++        _media = null;
++        MarkSurfacesReady();
++
++        Post(
++            () =>
++            {
++                _player.Stop();
++                AndroidVideoSurfaceHost.Instance.DetachPlayer(this);
++                _player.Dispose();
++                media?.Dispose();
++                _callbackHandler.Dispose();
++                NativeHeap.Trim();
++            },
++            "Error disposing Android surface player",
++            runAfterDispose: true);
++    }
++
++    private async Task WaitForSurfacesAsync(CancellationToken cancellationToken)
++    {
++        Task waitTask;
++        lock (_surfaceLock)
++        {
++            waitTask = _surfacesReady.Task;
++        }
++
++        if (waitTask.IsCompleted)
++        {
++            return;
++        }
++
++        try
++        {
++            await waitTask.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
++        }
++        catch (TimeoutException)
++        {
++            _logger.LogDebug("Timed out waiting for Android video surface creation");
++        }
++    }
++
++    private void MarkSurfacesReady()
++    {
++        lock (_surfaceLock)
++        {
++            _surfacesReady.TrySetResult(true);
++        }
++    }
++
++    private void ResetSurfacesReady()
++    {
++        lock (_surfaceLock)
++        {
++            if (_surfacesReady.Task.IsCompleted && !_disposed)
++            {
++                _surfacesReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++            }
++        }
++    }
++
++    private void OnNewVideoLayout(int width, int height, int visibleWidth, int visibleHeight, int sarNum, int sarDen)
++    {
++        _videoWidth = width;
++        _videoHeight = height;
++        _videoVisibleWidth = visibleWidth;
++        _videoVisibleHeight = visibleHeight;
++        _sarNum = sarNum;
++        _sarDen = sarDen;
++        PostApplyVideoLayout();
++    }
++
++    private void PostApplyVideoLayout()
++    {
++        var activity = _activity;
++        if (activity is null || _disposed)
++        {
++            return;
++        }
++
++        activity.RunOnUiThread(ApplyVideoLayout);
++    }
++
++    private void ApplyVideoLayout()
++    {
++        if (_disposed
++            || _container is not { } container
++            || _videoSurface is not { } videoSurface
++            || _subtitlesSurface is not { } subtitlesSurface
++            || _aWindow is not { } aWindow)
++        {
++            return;
++        }
++
++        var sw = container.Width;
++        var sh = container.Height;
++        if (sw <= 0 || sh <= 0)
++        {
++            return;
++        }
++
++        aWindow.SetWindowSize(sw, sh);
++
++        try
++        {
++            _player.AspectRatio = null;
++            _player.Scale = 0;
++        }
++        catch (Exception ex)
++        {
++            _logger.LogDebug(ex, "Unable to reset player aspect ratio");
++        }
++
++        if (_videoWidth <= 0 || _videoHeight <= 0 || _videoVisibleWidth <= 0 || _videoVisibleHeight <= 0)
++        {
++            SetSurfaceSize(videoSurface, ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
++            SetSurfaceSize(subtitlesSurface, ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
++            return;
++        }
++
++        var dw = (_sarDen > 0 && _sarNum > 0 && _sarNum != _sarDen)
++            ? _videoVisibleWidth * ((double)_sarNum / _sarDen)
++            : _videoVisibleWidth;
++        var videoAspect = dw / _videoVisibleHeight;
++        var displayAspect = (double)sw / sh;
++
++        double targetWidth;
++        double targetHeight;
++        switch (_stretch)
++        {
++            case AvaloniaStretch.Fill:
++                targetWidth = sw;
++                targetHeight = sh;
++                break;
++            case AvaloniaStretch.UniformToFill:
++                if (displayAspect < videoAspect)
++                {
++                    targetHeight = sh;
++                    targetWidth = sh * videoAspect;
++                }
++                else
++                {
++                    targetWidth = sw;
++                    targetHeight = sw / videoAspect;
++                }
++
++                break;
++            case AvaloniaStretch.None:
++                targetWidth = dw;
++                targetHeight = _videoVisibleHeight;
++                break;
++            default:
++                if (displayAspect < videoAspect)
++                {
++                    targetWidth = sw;
++                    targetHeight = sw / videoAspect;
++                }
++                else
++                {
++                    targetHeight = sh;
++                    targetWidth = sh * videoAspect;
++                }
++
++                break;
++        }
++
++        var surfaceWidth = (int)Math.Ceiling(targetWidth * _videoWidth / _videoVisibleWidth);
++        var surfaceHeight = (int)Math.Ceiling(targetHeight * _videoHeight / _videoVisibleHeight);
++        SetSurfaceSize(videoSurface, surfaceWidth, surfaceHeight);
++        SetSurfaceSize(subtitlesSurface, surfaceWidth, surfaceHeight);
++    }
++
++    private static void SetSurfaceSize(SurfaceView surface, int width, int height)
++    {
++        if (surface.LayoutParameters is FrameLayout.LayoutParams existing
++            && existing.Width == width
++            && existing.Height == height
++            && existing.Gravity == GravityFlags.Center)
++        {
++            return;
++        }
++
++        surface.LayoutParameters = new FrameLayout.LayoutParams(width, height, GravityFlags.Center);
++    }
++
++    private Task Enqueue(Action action, bool runAfterDispose = false)
++    {
++        lock (_queueLock)
++        {
++            _queueTail = _queueTail.ContinueWith(
++                _ =>
++                {
++                    if (!_disposed || runAfterDispose)
++                    {
++                        action();
++                    }
++                },
++                CancellationToken.None,
++                TaskContinuationOptions.None,
++                TaskScheduler.Default);
++            return _queueTail;
++        }
++    }
++
++    private void Post(Action action, string errorMessage, bool runAfterDispose = false)
++        => Enqueue(
++            () =>
++            {
++                try
++                {
++                    action();
++                }
++                catch (Exception ex)
++                {
++                    _logger.LogDebug(ex, "{Message}", errorMessage);
++                }
++            },
++            runAfterDispose);
++
++    private void SetState(PlayerState state)
++    {
++        if (_state == state)
++        {
++            return;
++        }
++
++        _state = state;
++        StateChanged?.Invoke(this, EventArgs.Empty);
++    }
++
++    private void OnBuffering(object? sender, MediaPlayerBufferingEventArgs e)
++    {
++        if (e.Cache < 100)
++        {
++            if (_state is PlayerState.Opening or PlayerState.Playing)
++            {
++                SetState(PlayerState.Buffering);
++            }
++        }
++        else if (_state == PlayerState.Buffering)
++        {
++            SetState(_player.IsPlaying ? PlayerState.Playing : PlayerState.Paused);
++        }
++    }
++
++    private void OnPlaying(object? sender, EventArgs e)
++    {
++        SetState(PlayerState.Playing);
++        ApplyPendingTrackSelection();
++    }
++
++    private void OnPaused(object? sender, EventArgs e)
++    {
++        SetState(PlayerState.Paused);
++        ApplyPendingTrackSelection();
++    }
++
++    private void OnElementaryStreamAdded(object? sender, MediaPlayerESAddedEventArgs e)
++    {
++        if (e.Type == TrackType.Text && _pendingTrackSelection)
++        {
++            Post(ApplyPendingTrackSelection, "Unable to apply track selection");
++        }
++    }
++
++    private void ApplyPendingTrackSelection()
++    {
++        var request = _request;
++        if (request is null || !_pendingTrackSelection)
++        {
++            return;
++        }
++
++        _pendingTrackSelection = false;
++        Post(
++            () =>
++            {
++                if (request.ExternalSubtitle is { } external)
++                {
++                    LoadExternalSubtitle(external);
++                }
++                else if (request.SubtitleTrackPosition is null)
++                {
++                    _player.SetSpu(-1);
++                }
++            },
++            "Unable to apply track selection");
++    }
++
++    private void OnError(object? sender, EventArgs e)
++    {
++        SetState(PlayerState.Error);
++        ErrorOccurred?.Invoke(this, "libVLC was unable to play the stream");
++    }
++
++    private sealed class SurfaceCallbackHandler : Java.Lang.Object, AWindow.ISurfaceCallback, IVLCVout.IOnNewVideoLayoutListener
++    {
++        private readonly WeakReference<AndroidSurfaceMediaPlayer> _owner;
++
++        public SurfaceCallbackHandler(AndroidSurfaceMediaPlayer owner)
++        {
++            _owner = new WeakReference<AndroidSurfaceMediaPlayer>(owner);
++        }
++
++        public void OnSurfacesCreated(AWindow? vlcVout)
++        {
++            if (_owner.TryGetTarget(out var player))
++            {
++                player.MarkSurfacesReady();
++                player.PostApplyVideoLayout();
++            }
++        }
++
++        public void OnSurfacesDestroyed(AWindow? vlcVout)
++        {
++            if (_owner.TryGetTarget(out var player))
++            {
++                player.ResetSurfacesReady();
++            }
++        }
++
++        public void OnNewVideoLayout(IVLCVout? vlcVout, int width, int height, int visibleWidth, int visibleHeight, int sarNum, int sarDen)
++        {
++            if (_owner.TryGetTarget(out var player))
++            {
++                player.OnNewVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen);
++            }
++        }
 +    }
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSystemVolumeService.cs
@@ -6760,9 +7718,356 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +    private static AudioManager? GetAudioManager()
 +        => Application.Context.GetSystemService(Context.AudioService) as AudioManager;
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-22 17:19:24.373366083 +1100
+@@ -0,0 +1,270 @@
++using Android.App;
++using Android.Views;
++using Android.Widget;
++using AndroidColor = Android.Graphics.Color;
++using AndroidFormat = Android.Graphics.Format;
++using AndroidView = Android.Views.View;
++
++namespace Jellyfin.Avalonia.Android;
++
++/// <summary>
++/// Manages the native Android hardware video and subtitle surfaces positioned behind Avalonia's transparent UI surface.
++/// </summary>
++internal sealed class AndroidVideoSurfaceHost
++{
++    private readonly Lock _sync = new();
++    private Activity? _activity;
++    private FrameLayout? _videoContainer;
++    private SurfaceView? _videoSurface;
++    private SurfaceView? _subtitlesSurface;
++    private AndroidSurfaceMediaPlayer? _activePlayer;
++    private bool _videoVisible;
++
++    private AndroidVideoSurfaceHost()
++    {
++    }
++
++    /// <summary>
++    /// Gets the singleton host instance.
++    /// </summary>
++    public static AndroidVideoSurfaceHost Instance { get; } = new();
++
++    /// <summary>
++    /// Attaches the host to the running activity, configuring Avalonia's surface above the native video surfaces.
++    /// </summary>
++    /// <param name="activity">The active Android activity.</param>
++    public void AttachActivity(Activity activity)
++    {
++        ArgumentNullException.ThrowIfNull(activity);
++
++        var contentRoot = activity.FindViewById<ViewGroup>(global::Android.Resource.Id.Content);
++        if (contentRoot is null)
++        {
++            return;
++        }
++
++        // Put Avalonia's transparent SurfaceView above the native video and subtitle surfaces while staying below system windows.
++        var avaloniaSurface = FindSurfaceView(contentRoot, skip: _videoContainer);
++        avaloniaSurface?.SetZOrderOnTop(true);
++
++        var container = new FrameLayout(activity)
++        {
++            Visibility = ViewStates.Gone,
++        };
++        container.SetBackgroundColor(AndroidColor.Black);
++        container.SetClipChildren(true);
++
++        var videoSurface = new SurfaceView(activity);
++        var subtitlesSurface = new SurfaceView(activity);
++        subtitlesSurface.SetZOrderMediaOverlay(true);
++        subtitlesSurface.Holder?.SetFormat(AndroidFormat.Translucent);
++
++        container.AddView(videoSurface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent, GravityFlags.Center));
++        container.AddView(subtitlesSurface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent, GravityFlags.Center));
++        contentRoot.AddView(container, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
++
++        container.LayoutChange += OnContainerLayoutChanged;
++
++        AndroidSurfaceMediaPlayer? playerToAttach;
++        bool visible;
++        lock (_sync)
++        {
++            if (_videoContainer is not null)
++            {
++                _videoContainer.LayoutChange -= OnContainerLayoutChanged;
++            }
++
++            _activity = activity;
++            _videoContainer = container;
++            _videoSurface = videoSurface;
++            _subtitlesSurface = subtitlesSurface;
++            playerToAttach = _activePlayer;
++            visible = _videoVisible;
++        }
++
++        if (playerToAttach is not null)
++        {
++            container.Visibility = visible ? ViewStates.Visible : ViewStates.Gone;
++            playerToAttach.AttachToHost(activity, container, videoSurface, subtitlesSurface);
++        }
++    }
++
++    /// <summary>
++    /// Detaches the host when the activity is destroyed.
++    /// </summary>
++    /// <param name="activity">The destroyed activity.</param>
++    public void DetachActivity(Activity activity)
++    {
++        FrameLayout? container;
++        AndroidSurfaceMediaPlayer? player;
++        lock (_sync)
++        {
++            if (!ReferenceEquals(_activity, activity))
++            {
++                return;
++            }
++
++            container = _videoContainer;
++            player = _activePlayer;
++            _activity = null;
++            _videoContainer = null;
++            _videoSurface = null;
++            _subtitlesSurface = null;
++        }
++
++        if (container is not null)
++        {
++            container.LayoutChange -= OnContainerLayoutChanged;
++        }
++
++        player?.DetachFromHost();
++    }
++
++    /// <summary>
++    /// Attaches the active media player to the native surface views.
++    /// </summary>
++    /// <param name="player">The player to attach.</param>
++    /// <param name="showVideo">Whether the video container should be made visible.</param>
++    public void AttachPlayer(AndroidSurfaceMediaPlayer player, bool showVideo)
++    {
++        ArgumentNullException.ThrowIfNull(player);
++
++        Activity? activity;
++        FrameLayout? container;
++        SurfaceView? videoSurface;
++        SurfaceView? subtitlesSurface;
++        lock (_sync)
++        {
++            _activePlayer = player;
++            _videoVisible = showVideo;
++            activity = _activity;
++            container = _videoContainer;
++            videoSurface = _videoSurface;
++            subtitlesSurface = _subtitlesSurface;
++        }
++
++        if (activity is null || container is null || videoSurface is null || subtitlesSurface is null)
++        {
++            return;
++        }
++
++        activity.RunOnUiThread(() =>
++        {
++            if (!IsCurrent(player, container))
++            {
++                return;
++            }
++
++            container.Visibility = showVideo ? ViewStates.Visible : ViewStates.Gone;
++            player.AttachToHost(activity, container, videoSurface, subtitlesSurface);
++        });
++    }
++
++    /// <summary>
++    /// Detaches a media player and hides the native video surface when it is no longer active.
++    /// </summary>
++    /// <param name="player">The player to detach.</param>
++    public void DetachPlayer(AndroidSurfaceMediaPlayer player)
++    {
++        ArgumentNullException.ThrowIfNull(player);
++
++        Activity? activity;
++        FrameLayout? container;
++        lock (_sync)
++        {
++            if (!ReferenceEquals(_activePlayer, player))
++            {
++                return;
++            }
++
++            _activePlayer = null;
++            _videoVisible = false;
++            activity = _activity;
++            container = _videoContainer;
++        }
++
++        if (activity is null || container is null)
++        {
++            player.DetachFromHost();
++            return;
++        }
++
++        void DetachOnUi()
++        {
++            player.DetachFromHost();
++            lock (_sync)
++            {
++                if (_activePlayer is null && ReferenceEquals(_videoContainer, container))
++                {
++                    container.Visibility = ViewStates.Gone;
++                }
++            }
++        }
++
++        if (global::Android.OS.Looper.MyLooper() == global::Android.OS.Looper.MainLooper)
++        {
++            DetachOnUi();
++            return;
++        }
++
++        using var done = new ManualResetEventSlim(false);
++        activity.RunOnUiThread(() =>
++        {
++            try
++            {
++                DetachOnUi();
++            }
++            finally
++            {
++                done.Set();
++            }
++        });
++        done.Wait(TimeSpan.FromSeconds(1));
++    }
++
++    private bool IsCurrent(AndroidSurfaceMediaPlayer player, FrameLayout container)
++    {
++        lock (_sync)
++        {
++            return ReferenceEquals(_activePlayer, player) && ReferenceEquals(_videoContainer, container);
++        }
++    }
++
++    private void OnContainerLayoutChanged(object? sender, AndroidView.LayoutChangeEventArgs e)
++    {
++        AndroidSurfaceMediaPlayer? player;
++        lock (_sync)
++        {
++            player = _activePlayer;
++        }
++
++        if (player is not null && sender is AndroidView view)
++        {
++            player.NotifyContainerSizeChanged(view.Width, view.Height);
++        }
++    }
++
++    private static SurfaceView? FindSurfaceView(ViewGroup parent, AndroidView? skip)
++    {
++        for (var i = 0; i < parent.ChildCount; i++)
++        {
++            var child = parent.GetChildAt(i);
++            if (child is null || ReferenceEquals(child, skip))
++            {
++                continue;
++            }
++
++            if (child is SurfaceView surfaceView)
++            {
++                return surfaceView;
++            }
++
++            if (child is ViewGroup group && FindSurfaceView(group, skip) is { } nested)
++            {
++                return nested;
++            }
++        }
++
++        return null;
++    }
++}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoViewFactory.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoViewFactory.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoViewFactory.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoViewFactory.cs	2026-12-22 17:19:24.401365873 +1100
+@@ -0,0 +1,69 @@
++using System.Runtime.InteropServices;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++using Jellyfin.Avalonia.LibVlc;
++using Jellyfin.Avalonia.Services;
++using Jellyfin.Mvvm.Playback;
++
++namespace Jellyfin.Avalonia.Android;
++
++/// <summary>
++/// Provides a transparent hole-punching control over the native Android video <see cref="global::Android.Views.SurfaceView"/>.
++/// </summary>
++internal sealed class AndroidVideoViewFactory : IVideoViewFactory
++{
++    /// <inheritdoc />
++    public bool RendersBehindContent => true;
++
++    /// <inheritdoc />
++    public Control? CreateVideoView(IMediaPlayer player)
++        => player is LibVlcMediaPlayer vlcPlayer
++            ? new LibVlcVideoView(vlcPlayer.Frames)
++            : new AndroidVideoView(player as AndroidSurfaceMediaPlayer);
++
++    private sealed class AndroidVideoView : Control, IVideoView
++    {
++        // A single transparent black pixel drawn with Source blending guarantees alpha=0 over the hardware surface.
++        private static readonly Lazy<WriteableBitmap> _clearPixel = new(CreateClearPixel);
++
++        private readonly AndroidSurfaceMediaPlayer? _player;
++        private Stretch _stretch = Stretch.Uniform;
++
++        public AndroidVideoView(AndroidSurfaceMediaPlayer? player)
++        {
++            _player = player;
++            IsHitTestVisible = false;
++        }
++
++        public Stretch VideoStretch
++        {
++            get => _stretch;
++            set
++            {
++                _stretch = value;
++                _player?.SetStretch(value);
++            }
++        }
++
++        public override void Render(DrawingContext context)
++        {
++            ArgumentNullException.ThrowIfNull(context);
++
++            using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Source }))
++            {
++                context.DrawImage(_clearPixel.Value, new Rect(0, 0, 1, 1), new Rect(Bounds.Size));
++            }
++        }
++
++        private static WriteableBitmap CreateClearPixel()
++        {
++            var bitmap = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
++            using var buffer = bitmap.Lock();
++            Marshal.WriteInt32(buffer.Address, 0);
++            return bitmap;
++        }
++    }
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-18 00:03:55.571031663 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-22 17:19:24.439365588 +1100
 @@ -1,6 +1,9 @@
  using Android.App;
  using Android.Content.PM;
@@ -6773,7 +8078,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
  using static Android.Content.Intent;
  
  namespace Jellyfin.Avalonia.Android;
-@@ -9,14 +12,108 @@
+@@ -9,14 +12,110 @@
  /// The main activity, launchable from both the phone and the Android TV (leanback) launcher.
  /// </summary>
  [Activity(
@@ -6802,6 +8107,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        App.SetPendingNavigationState(savedInstanceState?.GetString(NavigationStateKey));
 +        base.OnCreate(savedInstanceState);
 +        Current = this;
++        AndroidVideoSurfaceHost.Instance.AttachActivity(this);
 +
 +        // An activity recreated while a video was playing starts with a fresh window and no flags.
 +        AndroidScreenAwakeService.Instance?.Reapply();
@@ -6880,16 +8186,45 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            Current = null;
 +        }
 +
++        AndroidVideoSurfaceHost.Instance.DetachActivity(this);
 +        base.OnDestroy();
 +    }
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainApplication.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-16 12:22:09.169403000 +1100
-@@ -38,6 +38,11 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainApplication.cs	2026-12-22 17:19:24.425365692 +1100
+@@ -2,7 +2,6 @@
+ using Android.Runtime;
+ using Avalonia;
+ using Avalonia.Android;
+-using Jellyfin.Avalonia.LibVlc;
+ using Jellyfin.Avalonia.Services;
+ using Jellyfin.Mvvm.Playback;
+ using Jellyfin.Mvvm.Services;
+@@ -16,6 +15,8 @@
+ [Application]
+ public class MainApplication : AvaloniaAndroidApplication<App>
+ {
++    private static int _crashHooksRegistered;
++
+     /// <summary>
+     /// Initializes a new instance of the <see cref="MainApplication"/> class.
+     /// </summary>
+@@ -29,6 +30,8 @@
+     /// <inheritdoc />
+     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
+     {
++        RegisterCrashHandlers();
++
+         // Loading the local time zone reads tzdata and ICU, which would otherwise block the first frame when the
+         // main view model shows the clock.
+         _ = Task.Run(static () => TimeZoneInfo.Local);
+@@ -37,9 +40,29 @@
+         {
              services.AddSingleton<IDeviceInfo, AndroidDeviceInfo>();
              services.AddSingleton<IPlayerBackend, AndroidPlayerBackend>();
-             services.AddSingleton<IVideoViewFactory, LibVlcVideoViewFactory>();
+-            services.AddSingleton<IVideoViewFactory, LibVlcVideoViewFactory>();
++            services.AddSingleton<IVideoViewFactory, AndroidVideoViewFactory>();
 +            services.AddSingleton<IFullScreenService, AndroidFullScreenService>();
 +            services.AddSingleton<IScreenAwakeService, AndroidScreenAwakeService>();
 +            services.AddSingleton<IBrightnessService, AndroidBrightnessService>();
@@ -6898,6 +8233,23 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
          };
  
          return base.CustomizeAppBuilder(builder).WithFigtreeFont().WithGpuResourceCache();
+     }
++
++    private static void RegisterCrashHandlers()
++    {
++        if (Interlocked.Exchange(ref _crashHooksRegistered, 1) != 0)
++        {
++            return;
++        }
++
++        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
++            FileCrashLogService.Record("AppDomain", e.ExceptionObject as Exception);
++        AndroidEnvironment.UnhandledExceptionRaiser += (_, e) =>
++            FileCrashLogService.Record("Android", e.Exception);
++        TaskScheduler.UnobservedTaskException += (_, e) =>
++            FileCrashLogService.Record("TaskScheduler", e.Exception);
++    }
+ }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
@@ -6926,7 +8278,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Bro
  }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs	2026-12-18 00:03:25.226293795 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcMediaPlayer.cs	2026-12-22 17:18:22.992827773 +1100
 @@ -64,7 +64,7 @@
          _player.Opening += (_, _) => SetState(PlayerState.Opening);
          _player.Buffering += OnBuffering;
@@ -6948,7 +8300,20 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Lib
          if (request.AudioTrackPosition is { } audio)
          {
              media.AddOption(":audio-track=" + audio.ToString(CultureInfo.InvariantCulture));
-@@ -373,6 +378,12 @@
+@@ -175,6 +180,12 @@
+         // libVLC blocks while switching media, keep the UI thread free.
+         return new ValueTask(Enqueue(() =>
+         {
++            if (previous is not null)
++            {
++                // Flush and release the active stream/MediaCodec pipeline before starting the next item.
++                _player.Stop();
++            }
++
+             if (!cancellationToken.IsCancellationRequested)
+             {
+                 _player.Play(media);
+@@ -373,6 +384,12 @@
          ApplyPendingTrackSelection();
      }
  
@@ -6961,6 +8326,50 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Lib
      private void OnElementaryStreamAdded(object? sender, MediaPlayerESAddedEventArgs e)
      {
          if (e.Type == TrackType.Text && _pendingTrackSelection)
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcPlayerBackend.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcPlayerBackend.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/LibVlcPlayerBackend.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/LibVlcPlayerBackend.cs	2026-12-22 17:18:22.983827841 +1100
+@@ -144,7 +144,7 @@
+         };
+ 
+     /// <inheritdoc />
+-    public IMediaPlayer CreatePlayer(PlaybackPreferences preferences)
++    public virtual IMediaPlayer CreatePlayer(PlaybackPreferences preferences)
+     {
+         ArgumentNullException.ThrowIfNull(preferences);
+         return new LibVlcMediaPlayer(GetLibVlc(preferences), _loggerFactory.CreateLogger<LibVlcMediaPlayer>(), preferences.HardwareDecodingEnabled);
+@@ -199,7 +199,12 @@
+         }
+     }
+ 
+-    private LibVLC GetLibVlc(PlaybackPreferences preferences)
++    /// <summary>
++    /// Gets or creates the shared <see cref="LibVLC"/> instance for the given playback preferences.
++    /// </summary>
++    /// <param name="preferences">The playback preferences.</param>
++    /// <returns>The initialized <see cref="LibVLC"/> instance.</returns>
++    protected LibVLC GetLibVlc(PlaybackPreferences preferences)
+     {
+         lock (_initializeLock)
+         {
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/VideoFrameBuffer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/VideoFrameBuffer.cs
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.LibVlc/VideoFrameBuffer.cs	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.LibVlc/VideoFrameBuffer.cs	2026-12-22 17:18:23.003827690 +1100
+@@ -60,7 +60,13 @@
+     /// Gets the buffer the decoder writes the next frame into.
+     /// </summary>
+     /// <returns>The buffer pointer.</returns>
+-    public nint GetBackBuffer() => _back;
++    public nint GetBackBuffer()
++    {
++        lock (_sync)
++        {
++            return _back;
++        }
++    }
+ 
+     /// <summary>
+     /// Publish the back buffer as the newest frame.
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Models/ChapterModel.cs	1970-01-01 10:00:00.000000000 +1000
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Models/ChapterModel.cs	2026-12-06 21:36:35.613286890 +1100
@@ -8352,6 +9761,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +    /// </summary>
 +    void AbandonFocus();
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ICrashLogService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ICrashLogService.cs
+--- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ICrashLogService.cs	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ICrashLogService.cs	2026-12-22 17:18:40.413696660 +1100
+@@ -0,0 +1,18 @@
++namespace Jellyfin.Mvvm.Services;
++
++/// <summary>
++/// Provides access to the last persisted unhandled crash report.
++/// </summary>
++public interface ICrashLogService
++{
++    /// <summary>
++    /// Reads the last recorded crash report, or <c>null</c> if none exists.
++    /// </summary>
++    /// <returns>The crash report text, or <c>null</c>.</returns>
++    string? ReadLastCrash();
++
++    /// <summary>
++    /// Deletes the last recorded crash report, if present.
++    /// </summary>
++    void ClearLastCrash();
++}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ILibraryService.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ILibraryService.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Services/ILibraryService.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Services/ILibraryService.cs	2026-12-16 13:34:13.465898627 +1100
@@ -9470,7 +10901,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Service
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings/Strings.resx /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-16 14:25:56.339071999 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/Strings/Strings.resx	2026-12-22 17:18:40.448696396 +1100
 @@ -381,9 +381,39 @@
    <data name="Player_SkipForward" xml:space="preserve">
      <value>Fast forward</value>
@@ -9539,7 +10970,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings
    <data name="Player_StartingIn" xml:space="preserve">
      <value>Starting in {0}</value>
    </data>
-@@ -738,4 +789,28 @@
+@@ -738,4 +789,34 @@
    <data name="Server_ShuttingDown" xml:space="preserve">
      <value>The server is shutting down</value>
    </data>
@@ -9566,6 +10997,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/Strings
 +  </data>
 +  <data name="Player_Dismiss" xml:space="preserve">
 +    <value>Dismiss</value>
++  </data>
++  <data name="Settings_LastCrash" xml:space="preserve">
++    <value>Last crash report</value>
++  </data>
++  <data name="Settings_ClearCrashLog" xml:space="preserve">
++    <value>Clear crash report</value>
 +  </data>
  </root>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/DiscoverViewModel.cs
@@ -9836,7 +11273,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          => _applicationService.Post(UpdateClock);
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-16 14:26:10.507969763 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/PlayerViewModel.cs	2026-12-22 17:18:23.014827608 +1100
 @@ -7,6 +7,7 @@
  using Jellyfin.Mvvm.Preferences;
  using Jellyfin.Mvvm.Services;
@@ -9845,7 +11282,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
  
  namespace Jellyfin.Mvvm.ViewModels;
  
-@@ -16,21 +17,101 @@
+@@ -16,21 +17,102 @@
  public sealed partial class PlayerViewModel : BaseViewModel, IBackHandler, IDisposable
  {
      private static readonly TimeSpan _overlayTimeout = TimeSpan.FromSeconds(5);
@@ -9865,6 +11302,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private Timer? _nextUpTimer;
      private DateTime _lastActivity = DateTime.UtcNow;
      private bool _isClosing;
++    private bool _isAdvancing;
 +    private bool _isAppBackgrounded;
 +    private TimeSpan _interruptedPosition;
  
@@ -9947,7 +11385,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private bool _isSeekPreviewVisible;
  
      [ObservableProperty]
-@@ -76,9 +157,48 @@
+@@ -76,9 +158,48 @@
      private string _durationText = "0:00";
  
      [ObservableProperty]
@@ -9996,7 +11434,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private bool _isSkipSegmentVisible;
  
      [ObservableProperty]
-@@ -88,6 +208,9 @@
+@@ -88,6 +209,9 @@
      private bool _isNextUpVisible;
  
      [ObservableProperty]
@@ -10006,7 +11444,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private string? _nextUpTitle;
  
      [ObservableProperty]
-@@ -103,9 +226,21 @@
+@@ -103,9 +227,21 @@
      private string? _nextUpCountdownText;
  
      [ObservableProperty]
@@ -10028,7 +11466,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private string? _playbackInfoText;
  
      [ObservableProperty]
-@@ -124,8 +259,21 @@
+@@ -124,8 +260,21 @@
      private ZoomMode _zoomMode;
  
      private int _nextUpRemaining;
@@ -10050,7 +11488,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
  
      /// <summary>
      /// Initializes a new instance of the <see cref="PlayerViewModel"/> class.
-@@ -136,26 +284,39 @@
+@@ -136,26 +285,39 @@
      /// <param name="preferencesService">The preferences service.</param>
      /// <param name="imageUrlService">The image url service.</param>
      /// <param name="backdropService">The backdrop service.</param>
@@ -10091,7 +11529,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
  
          SpeedOptions = _speeds.Select(s => new TrackOption(string.Create(CultureInfo.CurrentCulture, $"{s:0.##}x"), (int)(s * 100), Math.Abs(s - 1f) < 0.01)).ToList();
      }
-@@ -250,9 +411,30 @@
+@@ -250,9 +412,30 @@
      /// </summary>
      public bool HasPlaybackError => !string.IsNullOrEmpty(Manager.ErrorMessage);
  
@@ -10122,7 +11560,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          if (IsMenuOpen)
          {
              OpenMenu = PlayerMenu.None;
-@@ -285,23 +467,60 @@
+@@ -285,23 +468,60 @@
      }
  
      /// <summary>
@@ -10151,35 +11589,35 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +        SeekByStep(forward);
 +
 +        if (IsOverlayVisible || !showBottomBar)
-         {
--            Manager.SkipForward();
++        {
 +            IsSeekPreviewVisible = false;
 +            if (IsOverlayVisible)
 +            {
 +                NotifyInteraction();
 +            }
++        }
++        else
+         {
+-            Manager.SkipForward();
++            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
++            IsSeekPreviewVisible = true;
++        }
++
++        var nowTick = Environment.TickCount64;
++        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
++        {
++            _seekAccumulatedSeconds += step;
          }
          else
          {
 -            Manager.SkipBack();
-+            _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
-+            IsSeekPreviewVisible = true;
++            _seekAccumulatedSeconds = step;
++            _seekAccumulatedForward = forward;
          }
  
 -        PositionSeconds = Manager.Position.TotalSeconds;
 -        _seekPreviewUntil = DateTime.UtcNow.AddSeconds(2);
 -        IsSeekPreviewVisible = true;
-+        var nowTick = Environment.TickCount64;
-+        if (nowTick <= _seekFeedbackClearAtTick && _seekAccumulatedForward == forward)
-+        {
-+            _seekAccumulatedSeconds += step;
-+        }
-+        else
-+        {
-+            _seekAccumulatedSeconds = step;
-+            _seekAccumulatedForward = forward;
-+        }
-+
 +        // Give the monotonic timer a 100 ms cushion past the cutoff so it never loses a race and sticks.
 +        _seekFeedbackClearAtTick = nowTick + 850;
 +        SeekFeedbackText = forward
@@ -10191,11 +11629,12 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      /// <summary>
-@@ -309,8 +528,15 @@
+@@ -309,8 +529,16 @@
      /// </summary>
      public void BeginSeek()
      {
 +        _hasPendingStepSeek = false;
++        _isAdvancing = false;
 +        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
          _isSeeking = true;
 -        ReportActivity();
@@ -10208,7 +11647,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      /// <summary>
-@@ -318,7 +544,17 @@
+@@ -318,7 +546,17 @@
      /// </summary>
      public void EndSeek()
      {
@@ -10226,7 +11665,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          Manager.Seek(TimeSpan.FromSeconds(PositionSeconds));
      }
  
-@@ -326,10 +562,17 @@
+@@ -326,10 +564,17 @@
      public void Dispose()
      {
          _overlayTimer.Dispose();
@@ -10244,7 +11683,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      /// <inheritdoc />
-@@ -351,10 +594,25 @@
+@@ -351,10 +596,25 @@
          {
              IsSeekPreviewVisible = false;
          }
@@ -10270,7 +11709,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          OnPropertyChanged(nameof(IsMenuOpen));
          OnPropertyChanged(nameof(MenuOptions));
          OnPropertyChanged(nameof(MenuTitle));
-@@ -365,26 +623,155 @@
+@@ -365,26 +625,155 @@
          }
      }
  
@@ -10430,7 +11869,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      private void OnManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
-@@ -397,14 +784,12 @@
+@@ -397,14 +786,12 @@
              case nameof(PlaybackManager.State):
                  IsPlaying = Manager.State == PlayerState.Playing;
                  IsBuffering = Manager.State is PlayerState.Opening or PlayerState.Buffering;
@@ -10448,7 +11887,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  {
                      PositionSeconds = Manager.Position.TotalSeconds;
                  }
-@@ -412,6 +797,7 @@
+@@ -412,6 +799,7 @@
                  break;
              case nameof(PlaybackManager.Duration):
                  DurationSeconds = Manager.Duration.TotalSeconds;
@@ -10456,7 +11895,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  break;
              case nameof(PlaybackManager.AudioStreams) or nameof(PlaybackManager.AudioStreamIndex):
                  UpdateAudioOptions();
-@@ -431,6 +817,11 @@
+@@ -431,6 +819,11 @@
                  break;
              case nameof(PlaybackManager.PlayMethod) or nameof(PlaybackManager.CurrentMediaSource):
                  UpdatePlaybackInfo();
@@ -10468,12 +11907,13 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  break;
          }
      }
-@@ -438,7 +829,22 @@
+@@ -438,7 +831,23 @@
      private void UpdateItem()
      {
          var item = Manager.CurrentItem;
 -        IsNextUpVisible = false;
 +        _hasPendingStepSeek = false;
++        _isAdvancing = false;
 +        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
 +        _seekSettleUntil = default;
 +        _lastPositionWholeSeconds = -1;
@@ -10492,7 +11932,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          if (item is null)
          {
              return;
-@@ -464,7 +870,51 @@
+@@ -464,7 +873,51 @@
          BackdropUrl = IsVideo ? null : _imageUrlService.GetBackdropUrl(item);
          DurationSeconds = (item.RunTimeTicks is { } ticks ? TimeSpan.FromTicks(ticks) : TimeSpan.Zero).TotalSeconds;
          PositionSeconds = 0;
@@ -10545,7 +11985,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      private void UpdateAudioOptions()
-@@ -513,7 +963,20 @@
+@@ -513,7 +966,20 @@
      private void UpdateSegment()
      {
          var segment = Manager.CurrentSegment;
@@ -10567,7 +12007,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          SkipSegmentText = segment?.Type switch
          {
              MediaSegmentDto_Type.Intro => Strings.Strings.Player_SkipIntro,
-@@ -523,8 +986,32 @@
+@@ -523,8 +989,32 @@
              MediaSegmentDto_Type.Commercial => Strings.Strings.Player_SkipCommercial,
              _ => Strings.Strings.Player_SkipSegment
          };
@@ -10600,7 +12040,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private void UpdatePlaybackInfo()
      {
          var source = Manager.CurrentMediaSource;
-@@ -601,12 +1088,24 @@
+@@ -601,12 +1091,24 @@
  
      private void CheckOverlayTimeout()
      {
@@ -10626,7 +12066,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              && DateTime.UtcNow - _lastActivity > _overlayTimeout)
          {
              IsOverlayVisible = false;
-@@ -614,6 +1113,9 @@
+@@ -614,6 +1116,9 @@
      }
  
      private void OnNextUpRequested(object? sender, EventArgs e)
@@ -10636,7 +12076,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      {
          var next = Manager.NextItem;
          if (next is null)
-@@ -621,29 +1123,73 @@
+@@ -621,29 +1126,73 @@
              return;
          }
  
@@ -10666,12 +12106,14 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +
 +    private void StartNextUpTimer()
 +    {
-+        _nextUpTimer?.Dispose();
+         _nextUpTimer?.Dispose();
+-        if (_nextUpRemaining > 0)
 +        _nextUpTimer = null;
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-+        {
+         {
+-            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +            return;
-+        }
+         }
 +
 +        _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 +    }
@@ -10688,18 +12130,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +
 +    private void SuspendNextUpCountdown()
 +    {
-         _nextUpTimer?.Dispose();
--        if (_nextUpRemaining > 0)
++        _nextUpTimer?.Dispose();
 +        _nextUpTimer = null;
 +    }
 +
 +    private void ResumeNextUpCountdown()
 +    {
 +        if (_isAppBackgrounded || !IsNextUpVisible || _nextUpRemaining <= 0)
-         {
--            _nextUpTimer = new Timer(_ => ApplicationService.Post(OnNextUpTick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
++        {
 +            return;
-         }
++        }
 +
 +        StartNextUpTimer();
      }
@@ -10714,16 +12154,22 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              return;
          }
  
-@@ -655,6 +1201,57 @@
-         }
-     }
- 
+@@ -651,8 +1200,60 @@
+         UpdateNextUpCountdown();
+         if (_nextUpRemaining <= 0)
+         {
+-            PlayNextNow();
++            PlayNextNowAsync().SafeFireAndForget();
++        }
++    }
++
 +    private void OnAppBackgrounded(object? sender, EventArgs e)
 +    {
 +        _isAppBackgrounded = true;
 +        _isSeeking = false;
 +        IsScrubbing = false;
 +        _hasPendingStepSeek = false;
++        _isAdvancing = false;
 +        _pendingSeekTimer.Change(Timeout.Infinite, Timeout.Infinite);
 +        SuspendNextUpCountdown();
 +    }
@@ -10764,15 +12210,13 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +            }
 +
 +            return true;
-+        }
+         }
 +
 +        return false;
-+    }
-+
+     }
+ 
      private void UpdateNextUpCountdown()
-         => NextUpCountdownText = _nextUpRemaining > 0
-             ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Player_StartingIn, _nextUpRemaining)
-@@ -668,69 +1265,294 @@
+@@ -668,69 +1269,305 @@
          }
      }
  
@@ -11001,7 +12445,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +            // and the button appears to do nothing. Advance to the next item, or finish playback.
 +            if (Manager.HasNext)
 +            {
-+                Manager.NextAsync().SafeFireAndForget();
++                if (!_isAdvancing)
++                {
++                    PlayNextNowAsync().SafeFireAndForget();
++                }
 +            }
 +            else
 +            {
@@ -11015,18 +12462,28 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      }
  
      [RelayCommand]
-     private void PlayNextNow()
+-    private void PlayNextNow()
++    private async Task PlayNextNowAsync()
      {
 -        _nextUpTimer?.Dispose();
 -        _nextUpTimer = null;
 -        IsNextUpVisible = false;
-+        if (_isAppBackgrounded)
+-        Manager.NextAsync().SafeFireAndForget();
++        if (_isAppBackgrounded || _isAdvancing)
 +        {
 +            return;
 +        }
 +
++        _isAdvancing = true;
 +        HideNextUp();
-         Manager.NextAsync().SafeFireAndForget();
++        try
++        {
++            await Manager.NextAsync().ConfigureAwait(true);
++        }
++        finally
++        {
++            _isAdvancing = false;
++        }
      }
  
      [RelayCommand]
@@ -11081,7 +12538,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
          OpenMenu = OpenMenu == menu ? PlayerMenu.None : menu;
      }
  
-@@ -747,7 +1569,7 @@
+@@ -747,7 +1584,7 @@
  
          var menu = OpenMenu;
          OpenMenu = PlayerMenu.None;
@@ -11090,7 +12547,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
  
          switch (menu)
          {
-@@ -763,6 +1585,8 @@
+@@ -763,6 +1600,8 @@
              case PlayerMenu.Speed when option.Value is { } speed && Manager.Player is not null:
                  Manager.Player.Speed = speed / 100f;
                  SpeedOptions = SpeedOptions.Select(o => o with { IsSelected = o.Value == speed }).ToList();
@@ -11099,7 +12556,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
                  break;
          }
      }
-@@ -770,13 +1594,19 @@
+@@ -770,13 +1609,19 @@
      [RelayCommand]
      private void CycleZoom()
      {
@@ -11356,8 +12813,16 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-11-26 09:19:11.000000000 +1100
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-12-16 12:22:41.552201712 +1100
-@@ -109,6 +109,9 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/SettingsViewModel.cs	2026-12-22 17:18:40.459696313 +1100
+@@ -22,6 +22,7 @@
+     private readonly IStateService _stateService;
+     private readonly IDeviceInfo _deviceInfo;
+     private readonly Playback.PlaybackManager _playbackManager;
++    private readonly ICrashLogService _crashLogService;
+     private bool _isLoading;
+ 
+     [ObservableProperty]
+@@ -109,6 +110,9 @@
      private OptionItem<ZoomMode>? _zoomMode;
  
      [ObservableProperty]
@@ -11367,7 +12832,52 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
      private bool _assDirectPlay;
  
      [ObservableProperty]
-@@ -290,6 +293,7 @@
+@@ -138,6 +142,10 @@
+     [ObservableProperty]
+     private string? _backendText;
+ 
++    [ObservableProperty]
++    [NotifyPropertyChangedFor(nameof(HasLastCrash))]
++    private string? _lastCrashText;
++
+     /// <summary>
+     /// Initializes a new instance of the <see cref="SettingsViewModel"/> class.
+     /// </summary>
+@@ -147,19 +155,22 @@
+     /// <param name="stateService">The state service.</param>
+     /// <param name="deviceInfo">The device info.</param>
+     /// <param name="playbackManager">The playback manager.</param>
++    /// <param name="crashLogService">The crash log service.</param>
+     public SettingsViewModel(
+         INavigationService navigationService,
+         IApplicationService applicationService,
+         IPreferencesService preferencesService,
+         IStateService stateService,
+         IDeviceInfo deviceInfo,
+-        Playback.PlaybackManager playbackManager)
++        Playback.PlaybackManager playbackManager,
++        ICrashLogService crashLogService)
+         : base(navigationService, applicationService)
+     {
+         _preferencesService = preferencesService;
+         _stateService = stateService;
+         _deviceInfo = deviceInfo;
+         _playbackManager = playbackManager;
++        _crashLogService = crashLogService;
+ 
+         BitrateOptions = _bitrates
+             .Select(b => new OptionItem<double>(string.Format(CultureInfo.CurrentCulture, Strings.Strings.Settings_MaxBitrateValue, b), b))
+@@ -255,6 +266,9 @@
+     /// <summary>Gets the watched indicator options.</summary>
+     public IReadOnlyList<OptionItem<WatchedIndicatorBehavior>> WatchedOptions { get; }
+ 
++    /// <summary>Gets a value indicating whether a saved crash report is available.</summary>
++    public bool HasLastCrash => !string.IsNullOrEmpty(LastCrashText);
++
+     /// <inheritdoc />
+     protected override ValueTask InitializeAsync(object? parameter)
+     {
+@@ -290,6 +304,7 @@
              DoviProfile7Override = Find(HdrOptions, p.DoviProfile7Override);
              DoviProfile8Override = Find(HdrOptions, p.DoviProfile8Override);
              ZoomMode = Find(ZoomOptions, p.ZoomMode);
@@ -11375,7 +12885,25 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              AssDirectPlay = p.AssDirectPlay;
              PgsDirectPlay = p.PgsDirectPlay;
  
-@@ -366,6 +370,7 @@
+@@ -304,6 +319,7 @@
+             var server = _stateService.GetServerState();
+             ServerText = server is null ? null : string.Format(CultureInfo.CurrentCulture, Strings.Strings.Settings_Server, server.Name, server.Url);
+             UserText = _stateService.CurrentUser is { } user ? string.Format(CultureInfo.CurrentCulture, Strings.Strings.Settings_User, user.Name) : null;
++            LastCrashText = _crashLogService.ReadLastCrash();
+         }
+         finally
+         {
+@@ -319,7 +335,8 @@
+         base.OnPropertyChanged(e);
+ 
+         if (_isLoading || e.PropertyName is nameof(Loading) or nameof(ErrorMessage) or nameof(HasError)
+-            or nameof(VersionText) or nameof(ServerText) or nameof(UserText) or nameof(BackendText))
++            or nameof(VersionText) or nameof(ServerText) or nameof(UserText) or nameof(BackendText)
++            or nameof(LastCrashText) or nameof(HasLastCrash))
+         {
+             return;
+         }
+@@ -366,6 +383,7 @@
              DoviProfile7Override = DoviProfile7Override?.Value ?? p.DoviProfile7Override,
              DoviProfile8Override = DoviProfile8Override?.Value ?? p.DoviProfile8Override,
              ZoomMode = ZoomMode?.Value ?? p.ZoomMode,
@@ -11383,6 +12911,20 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewMod
              AssDirectPlay = AssDirectPlay,
              PgsDirectPlay = PgsDirectPlay,
          };
+@@ -391,6 +409,13 @@
+     }
+ 
+     [RelayCommand]
++    private void ClearCrashLog()
++    {
++        _crashLogService.ClearLastCrash();
++        LastCrashText = null;
++    }
++
++    [RelayCommand]
+     private async Task OpenDeviceProfileAsync()
+         => await NavigationService.NavigateAsync<DeviceProfileViewModel>().ConfigureAwait(true);
+ }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs
 --- /tmp/b05-upstream/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Mvvm/ViewModels/StartupViewModel.cs	2026-12-18 00:03:55.558031775 +1100
