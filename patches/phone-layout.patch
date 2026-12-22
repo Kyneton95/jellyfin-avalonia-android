@@ -7436,8 +7436,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-23 00:22:43.223307092 +1100
-@@ -0,0 +1,950 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-23 00:48:56.039647106 +1100
+@@ -0,0 +1,1006 @@
 +using System.Globalization;
 +using Android.App;
 +using Android.Views;
@@ -7655,7 +7655,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            return;
 +        }
 +
-+        if (_isAttached && ReferenceEquals(_videoSurface, videoSurface) && ReferenceEquals(_subtitlesSurface, subtitlesSurface))
++        if (_isAttached
++            && _aWindow?.AreViewsAttached() == true
++            && ReferenceEquals(_videoSurface, videoSurface)
++            && ReferenceEquals(_subtitlesSurface, subtitlesSurface))
 +        {
 +            ApplyVideoLayout();
 +            return;
@@ -7685,6 +7688,55 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        {
 +            MarkSurfacesReady();
 +        }
++    }
++
++    /// <summary>
++    /// Re-attaches libVLC's <see cref="AWindow"/> views if <c>AWindow.onSurfaceDestroyed()</c> auto-detached them while backgrounded.
++    /// </summary>
++    /// <param name="activity">The active activity.</param>
++    /// <param name="container">The container hosting the surfaces.</param>
++    /// <param name="videoSurface">The video surface view.</param>
++    /// <param name="subtitlesSurface">The subtitle surface view.</param>
++    public void ReattachViewsIfNeeded(Activity activity, FrameLayout container, SurfaceView videoSurface, SurfaceView subtitlesSurface)
++    {
++        if (_disposed)
++        {
++            return;
++        }
++
++        if (_aWindow is null || !ReferenceEquals(_videoSurface, videoSurface) || !ReferenceEquals(_subtitlesSurface, subtitlesSurface))
++        {
++            AttachToHost(activity, container, videoSurface, subtitlesSurface);
++            return;
++        }
++
++        if (!_aWindow.AreViewsAttached())
++        {
++            if (_media is not null && _request?.IsVideo == true)
++            {
++                _needsSurfaceRecovery = true;
++            }
++
++            _aWindow.SetVideoView(videoSurface);
++            _aWindow.SetSubtitlesView(subtitlesSurface);
++            _aWindow.AttachViews(_callbackHandler);
++            if (container.Width > 0 && container.Height > 0)
++            {
++                _aWindow.SetWindowSize(container.Width, container.Height);
++            }
++
++            return;
++        }
++
++        if (_needsSurfaceRecovery
++            && videoSurface.Holder?.Surface?.IsValid == true
++            && subtitlesSurface.Holder?.Surface?.IsValid == true)
++        {
++            HandleSurfacesCreated();
++            return;
++        }
++
++        ApplyVideoLayout();
 +    }
 +
 +    /// <summary>
@@ -8063,6 +8115,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +                    if (_aWindow is { } currentWindow)
 +                    {
 +                        _player.SetAndroidContext(currentWindow.Handle);
++                        if (_container is { Width: > 0, Height: > 0 } c)
++                        {
++                            currentWindow.SetWindowSize(c.Width, c.Height);
++                        }
 +                    }
 +
 +                    var media = new Media(_libVlc, request.Url);
@@ -8533,8 +8589,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-23 00:22:43.239306974 +1100
-@@ -0,0 +1,313 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-23 00:48:56.053647002 +1100
+@@ -0,0 +1,317 @@
 +using Android.App;
 +using Android.Views;
 +using Android.Widget;
@@ -8769,6 +8825,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        ArgumentNullException.ThrowIfNull(activity);
 +
 +        FrameLayout? container;
++        SurfaceView? videoSurface;
++        SurfaceView? subtitlesSurface;
 +        AndroidSurfaceMediaPlayer? player;
 +        bool visible;
 +        lock (_sync)
@@ -8779,6 +8837,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            }
 +
 +            container = _videoContainer;
++            videoSurface = _videoSurface;
++            subtitlesSurface = _subtitlesSurface;
 +            player = _activePlayer;
 +            visible = _videoVisible;
 +        }
@@ -8795,10 +8855,10 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            avaloniaSurface?.Holder?.SetFormat(AndroidFormat.Translucent);
 +        }
 +
-+        if (player is not null && visible)
++        if (player is not null && visible && videoSurface is not null && subtitlesSurface is not null)
 +        {
 +            container.Visibility = ViewStates.Visible;
-+            player.NotifyContainerSizeChanged(container.Width, container.Height);
++            player.ReattachViewsIfNeeded(activity, container, videoSurface, subtitlesSurface);
 +        }
 +    }
 +
