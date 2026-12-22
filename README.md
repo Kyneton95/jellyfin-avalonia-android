@@ -27,7 +27,7 @@ adb install -r jellyfin-avalonia-<version>-android-arm64.apk
 | SDK | .NET 10.0.403, `net10.0-android`, JDK 21, Android SDK API 36 |
 | minSdk / targetSdk | 24 / 36 |
 | Player | libVLC 3.7.0-beta (natives bundled), MediaCodec capability detection |
-| Version name | 0.1.43 |
+| Version name | 0.1.44 |
 
 Build command (from `src/`):
 
@@ -58,6 +58,10 @@ Upstream is GPL-3.0; these builds are unmodified redistributions of it. Source: 
 
 These builds carry a small phone-specific patch set on top of upstream (the only local changes; everything else is untouched):
 
+- Scroll rubber-band & Seerr integration fixes (0.1.44):
+  - Fixed reverse-flick rubber-banding on vertical and horizontal scrolls in `SmoothScrollGestureRecognizer` (`ScrollAxisLockBehavior.cs`) by removing the unsmoothed sign-reversal EMA bypass, filtering tiny lift-off jitter/rebounds, requiring overall gesture displacement to agree before momentum chaining, clearing interrupted velocity after use/capture loss, and adding a generation counter to prevent duplicate animation-frame callbacks.
+  - Fixed Seerr (`Discover` & `Search`) status reporting and persistence: mapped `Processing` / `Pending` consistently to `"Requested"` (never `"Downloading"`), made `SeerrCardModel` reactive with a poster status badge, applied `detail.Status` on open, fixed hidden/selectable TV seasons (`HasSeasons` notification + locking already-requested seasons), added request double-tap/race guards, and refreshed/cross-referenced Discover & Search rows when requests are submitted or when returning to the Discover tab.
+  - Replaced `JsonObject`/`JsonArray` payload serialization in `SeerrService` with trim/AOT-safe `Utf8JsonWriter` (eliminating `IL2026`/`IL3050` warnings), added `ILogger` error diagnostics, made status parsing case-insensitive, and extracted a shared `SeerrRequestSheet` control (restoring the missing status line on Search and adding loading/empty/retry states on Discover).
 - Native Android hardware video surface, crash hardening & crash log viewer (0.1.43):
   - Switched Android video playback from software `vmem` (`RV32` CPU buffers + `WriteableBitmap` copies) to libVLC's native `AWindow` + hardware `SurfaceView` (`AndroidSurfaceMediaPlayer`, `AndroidVideoSurfaceHost`, `AndroidVideoViewFactory`) behind Avalonia's transparent surface, enabling zero-copy `MediaCodec` hardware decoding and proper overlay/subtitle layering.
   - Added `ICrashLogService` / `FileCrashLogService` hooked to `AppDomain`, `AndroidEnvironment`, and `TaskScheduler` unhandled exception events, viewable and clearable under Settings → About when a crash has occurred.
