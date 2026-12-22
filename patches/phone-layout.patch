@@ -6808,7 +6808,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-22 17:19:24.385365993 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidSurfaceMediaPlayer.cs	2026-12-22 17:49:19.259980446 +1100
 @@ -0,0 +1,765 @@
 +using System.Globalization;
 +using Android.App;
@@ -7012,7 +7012,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            ApplyVideoLayout();
 +        }
 +
-+        if (videoSurface.Holder?.Surface?.IsValid == true)
++        if (videoSurface.Holder?.Surface?.IsValid == true && subtitlesSurface.Holder?.Surface?.IsValid == true)
 +        {
 +            MarkSurfacesReady();
 +        }
@@ -7549,7 +7549,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            _owner = new WeakReference<AndroidSurfaceMediaPlayer>(owner);
 +        }
 +
-+        public void OnSurfacesCreated(AWindow? vlcVout)
++        public void OnSurfacesCreated(AWindow? p0)
 +        {
 +            if (_owner.TryGetTarget(out var player))
 +            {
@@ -7558,7 +7558,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            }
 +        }
 +
-+        public void OnSurfacesDestroyed(AWindow? vlcVout)
++        public void OnSurfacesDestroyed(AWindow? p0)
 +        {
 +            if (_owner.TryGetTarget(out var player))
 +            {
@@ -7566,11 +7566,11 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            }
 +        }
 +
-+        public void OnNewVideoLayout(IVLCVout? vlcVout, int width, int height, int visibleWidth, int visibleHeight, int sarNum, int sarDen)
++        public void OnNewVideoLayout(IVLCVout? p0, int p1, int p2, int p3, int p4, int p5, int p6)
 +        {
 +            if (_owner.TryGetTarget(out var player))
 +            {
-+                player.OnNewVideoLayout(width, height, visibleWidth, visibleHeight, sarNum, sarDen);
++                player.OnNewVideoLayout(p1, p2, p3, p4, p5, p6);
 +            }
 +        }
 +    }
@@ -7720,8 +7720,8 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +}
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	1970-01-01 10:00:00.000000000 +1000
-+++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-22 17:19:24.373366083 +1100
-@@ -0,0 +1,270 @@
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/AndroidVideoSurfaceHost.cs	2026-12-22 17:49:19.243677599 +1100
+@@ -0,0 +1,271 @@
 +using Android.App;
 +using Android.Views;
 +using Android.Widget;
@@ -7770,6 +7770,7 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        // Put Avalonia's transparent SurfaceView above the native video and subtitle surfaces while staying below system windows.
 +        var avaloniaSurface = FindSurfaceView(contentRoot, skip: _videoContainer);
 +        avaloniaSurface?.SetZOrderOnTop(true);
++        avaloniaSurface?.Holder?.SetFormat(AndroidFormat.Translucent);
 +
 +        var container = new FrameLayout(activity)
 +        {
@@ -8065,6 +8066,18 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +        }
 +    }
 +}
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Jellyfin.Avalonia.Android.csproj /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Jellyfin.Avalonia.Android.csproj
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Jellyfin.Avalonia.Android.csproj	2026-11-26 09:19:11.000000000 +1100
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Jellyfin.Avalonia.Android.csproj	2026-12-22 17:49:19.228980654 +1100
+@@ -47,4 +47,8 @@
+   <ItemGroup>
+     <AndroidNativeLibraryNoJniPreload Include="libvlc.so" />
+   </ItemGroup>
++
++  <ItemGroup>
++    <ProguardConfiguration Include="proguard.cfg" />
++  </ItemGroup>
+ </Project>
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/MainActivity.cs	2026-12-22 17:19:24.439365588 +1100
@@ -8250,6 +8263,15 @@ diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.And
 +            FileCrashLogService.Record("TaskScheduler", e.Exception);
 +    }
  }
+diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/proguard.cfg /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/proguard.cfg
+--- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/proguard.cfg	1970-01-01 10:00:00.000000000 +1000
++++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/proguard.cfg	2026-12-22 17:49:19.214980748 +1100
+@@ -0,0 +1,5 @@
++# libVLC calls private JNI methods on org.videolan.libvlc.AWindow (registerNative, getVideoSurface,
++# getSubtitlesSurface, setBuffersGeometry, setVideoLayout, SurfaceTexture_*). Keep all members intact.
++-keep class org.videolan.libvlc.** { *; }
++-keep interface org.videolan.libvlc.** { *; }
++-keepclassmembers class org.videolan.libvlc.** { *; }
 diff -ruN -x bin -x obj -x artifacts /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml
 --- /tmp/b05-upstream/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-11-26 09:19:11.000000000 +1100
 +++ /home/kyneton/jellyfin-avalonia/src/jellyfin-client-avalonia/src/Jellyfin.Avalonia.Android/Properties/AndroidManifest.xml	2026-12-02 03:40:40.051931634 +1100
